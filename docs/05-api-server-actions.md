@@ -1,0 +1,96 @@
+# 05 — Route Map, API Endpoints & Server Actions Specification
+
+## 1. Next.js 15 App Router Route Map
+
+### Public Routes
+| Route | Rendering | Data Source / Actions |
+| :--- | :--- | :--- |
+| `/` | Server Component | Latest published sermon (`sermons`), hero carousel, service schedule, map |
+| `/about` | Server Component | Parish profile, Vision/Mission, H.I.G.H.E.R. values, published `gallery_items` + modal `<dialog>` Lightbox |
+| `/departments` | Static/RSC | All 11 locked-in departments + 3-Step Joining Guide |
+| `/give` | Static/RSC | Official Ecobank & Jubilee-Life Mortgage Bank Plc accounts + 1-click `CopyButton` |
+| `/sermons` | Dynamic RSC | Searchable/paginated published `sermons` (`<search>` GET params) |
+| `/sermons/[slug]` | Dynamic RSC | Single sermon view, optional YouTube iframe, optional `<audio preload="none">` + **Download MP3** (`?download=<slug>.mp3`) |
+| `/events` | Dynamic RSC | Upcoming / Past filter tabs (`Africa/Lagos`), search, optional program `theme`, flyers |
+| `/testimonies` | Dynamic RSC + Client Form | Public feed via `supabase.rpc('get_public_testimonies', ...)` + no-login testimony submission Server Action |
+| `/prayer-request` | Client Form + Server Action | Confidential prayer request submission + Resend notification (`prayer@rccgmzp.com`) |
+| `/contact` | Client Form + Server Action | Contact submission + Resend notification (`info@rccgmzp.com`) + parish info |
+
+### Admin & API Routes
+| Route | Auth / Role | Purpose |
+| :--- | :--- | :--- |
+| `/admin/login` | Public (unauth) | Supabase SSR password sign-in |
+| `/admin` | `super_admin` / `editor` | Dashboard summary counts |
+| `/admin/sermons` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Sermons CRUD + optional cover/MP3 uploads |
+| `/admin/events` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Events CRUD (including `theme`) + flyer upload |
+| `/admin/gallery` | `super_admin` / `editor` | Gallery upload (`<= 400 KB` target WebP / `<= 512 KB` WebP or JPEG) & ordering |
+| `/admin/testimonies` | `super_admin` / `editor` | Moderation queue, client-side `@react-pdf/renderer` `pdf().toBlob()` A4 Pulpit PDF export (unread-all OR checkbox-selected), batch **"Mark Read in Service"** |
+| `/admin/inbox` | `super_admin` / `editor` | Confidential Prayer Requests & Contact Messages tabs |
+| `GET /api/health` | Public | Readiness check returning `{ status: "ok", timestamp, env }` |
+| `POST /api/admin/logout` | Authenticated | Signs out Supabase SSR session and sends `Clear-Site-Data: "cookies", "storage", "cache"` |
+
+> [!NOTE]
+> There is intentionally **no** `/api/admin/testimonies/pdf` server route. Pulpit PDF generation runs entirely client-side inside `/admin/testimonies` via `@react-pdf/renderer` (`pdf(...).toBlob()`) to avoid Next.js 15 serverless bundling issues on Vercel Hobby.
+
+---
+
+## 2. Critical `anon` Insert & Public Read Contracts
+
+### 2.1 No `.select()` Chaining on `anon` Inserts (Mandatory Guardrail)
+Because `anon` holds **`INSERT`-only** privileges on `public.testimonies`, `public.prayer_requests`, and `public.contact_messages`:
+- Server Actions or client calls using the `anon` Supabase client **MUST NEVER** chain `.select()` after `.insert(...)`.
+- Always execute plain `.insert(payload)` and inspect `{ error }` only:
+  ```ts
+  const { error } = await supabase.from('testimonies').insert(payload);
+  ```
+- Chaining `.select()` triggers PostgREST `INSERT ... RETURNING *`, which fails with PostgreSQL `42501 permission denied` because `anon` lacks `SELECT` privilege.
+
+### 2.2 Public Testimonies Query Contract
+- `/testimonies` fetches approved online testimonies exclusively via:
+  ```ts
+  const { data, error } = await supabase.rpc('get_public_testimonies', {
+    p_limit: 50,
+    p_offset: 0,
+  });
+  ```
+- Returned fields: `id`, `display_name` (`'Anonymous Member'` when `is_anonymous = true`), `category`, `title`, `body`, `created_at`.
+
+### 2.3 Sermon MP3 Download URL Contract
+- Whenever `sermon.audio_mp3_url` is present on `/sermons/[slug]`, render both `<audio controls preload="none">` and an explicit **Download MP3** anchor (`<a href={downloadUrl}>`) where `downloadUrl` appends Supabase Storage's `?download=${sermon.slug}.mp3` query parameter (preserving existing query parameters via `URL`) so cross-origin browsers trigger a file download with `Content-Disposition: attachment`.
+
+---
+
+## 3. Server Actions & Zod Validation Contracts
+
+### Common Action Result Shape
+```ts
+export type ActionResult<T = void> =
+  | { ok: true; data?: T; message: string }
+  | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
+```
+
+### 3.1 Public Form Contracts (Zod + Honeypot + Postgres RPC Rate Limit)
+1. **`submitTestimonyAction` (`src/app/testimonies/actions.ts`)**
+   - Zod fields: `author_name` (min 2, max 120), `author_email` (optional email), `author_phone` (optional string max 30), `category` (enum of 7 categories), `title` (min 3, max 150), `body` (min 15, max 4000), `is_anonymous` (boolean), `consent_read_in_service` (boolean), `consent_publish_online` (boolean), `website_hp` (must be empty string).
+   - Rate limit bucket: `'testimony'`, limit `5` per `900` seconds (`15` min) per HMAC-SHA256 IP hash.
+   - Plain `.insert({ ..., status: 'pending', is_read_in_service: false })` via `anon` SSR client.
+2. **`submitPrayerRequestAction` (`src/app/prayer-request/actions.ts`)**
+   - Zod fields: `requester_name` (optional), `requester_email` (optional email), `requester_phone` (optional), `is_anonymous` (boolean), `request_body` (min 10, max 4000), `website_hp` (empty).
+   - Rate limit bucket: `'prayer'`, limit `5` per `900` seconds.
+   - Plain `.insert({ ..., is_confidential: true, status: 'new' })` + Resend email to `PRAYER_INBOX_EMAIL` (`prayer@rccgmzp.com`).
+3. **`submitContactMessageAction` (`src/app/contact/actions.ts`)**
+   - Zod fields: `sender_name` (min 2, max 120), `sender_email` (required email), `sender_phone` (optional), `subject` (min 3, max 150), `message_body` (min 10, max 4000), `website_hp` (empty).
+   - Rate limit bucket: `'contact'`, limit `5` per `900` seconds.
+   - Plain `.insert({ ..., status: 'new' })` + Resend email to `INFO_INBOX_EMAIL` (`info@rccgmzp.com`).
+
+### 3.2 Zero-Cost Postgres Rate Limiting Helper (`src/lib/security/rate-limit.ts`)
+- Extracts client IP from `x-forwarded-for` (first hop) or `x-real-ip` in Next.js `headers()`.
+- Computes `ip_hash = HMAC-SHA256(RATE_LIMIT_SALT, ip)` in Node `crypto`.
+- Invokes `supabaseAdmin.rpc('check_rate_limit', { p_bucket, p_ip_hash, p_limit, p_window_seconds })` using `service_role` client.
+- Returns `{ allowed: boolean }`; rejects with friendly throttle error when `false`.
+
+### 3.3 Admin CRUD Server Actions (`src/app/admin/(dashboard)/*/actions.ts`)
+- Every admin action calls `requireActiveAdmin()` first, validates input with Zod, executes parameterized Supabase mutations under the authenticated SSR client, and calls `revalidatePath(...)` for affected public/admin routes.
+- **Sermons (`sermonSchema`):** Requires `title`, `preacher`, `scripture_reference`, `sermon_date`, `devotional_text`. `youtube_url`, `cover_image_url`, and `audio_mp3_url` are `.nullable().optional()`.
+- **Events (`eventSchema`):** Requires `title`, `description`, `start_at`, `location`. `theme`, `end_at`, `flyer_image_url` are `.nullable().optional()`.
+- **Testimonies Moderation:** `updateTestimonyStatusAction(id, 'approved' | 'archived')` and `markTestimoniesReadAction(ids: string[])` (`is_read_in_service = true`, `read_in_service_at = new Date().toISOString()`).

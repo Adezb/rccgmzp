@@ -1,0 +1,173 @@
+# 04 — Data Model, ERD & PostgreSQL Privilege Matrix
+
+## 1. Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    ADMIN_PROFILES {
+        uuid id PK
+        text email UK
+        text full_name
+        text role
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    SERMONS {
+        uuid id PK
+        text slug UK
+        text title
+        text preacher
+        text scripture_reference
+        date sermon_date
+        text devotional_text
+        text youtube_url
+        text cover_image_url
+        text audio_mp3_url
+        boolean is_published
+        uuid created_by FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    EVENTS {
+        uuid id PK
+        text slug UK
+        text title
+        text theme
+        text description
+        timestamptz start_at
+        timestamptz end_at
+        text location
+        text flyer_image_url
+        boolean is_featured
+        boolean is_published
+        uuid created_by FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    GALLERY_ITEMS {
+        uuid id PK
+        text title
+        text caption
+        text category
+        text image_url
+        int display_order
+        boolean is_published
+        uuid created_by FK
+        timestamptz created_at
+    }
+    TESTIMONIES {
+        uuid id PK
+        text author_name
+        text author_email
+        text author_phone
+        text category
+        text title
+        text body
+        boolean is_anonymous
+        boolean consent_read_in_service
+        boolean consent_publish_online
+        text status
+        boolean is_read_in_service
+        timestamptz read_in_service_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    PRAYER_REQUESTS {
+        uuid id PK
+        text requester_name
+        text requester_email
+        text requester_phone
+        boolean is_anonymous
+        text request_body
+        boolean is_confidential
+        text status
+        timestamptz created_at
+    }
+    CONTACT_MESSAGES {
+        uuid id PK
+        text sender_name
+        text sender_email
+        text sender_phone
+        text subject
+        text message_body
+        text status
+        timestamptz created_at
+    }
+    PRIVATE_RATE_LIMITS {
+        text bucket PK
+        text ip_hash PK
+        timestamptz window_start PK
+        int request_count
+    }
+
+    ADMIN_PROFILES ||--o{ SERMONS : "authors"
+    ADMIN_PROFILES ||--o{ EVENTS : "creates"
+    ADMIN_PROFILES ||--o{ GALLERY_ITEMS : "uploads"
+```
+
+---
+
+## 2. Explicit `REVOKE` / `GRANT` Matrix (Mandatory Post-Oct 30, 2026 Rule)
+
+All `public` objects start with `REVOKE ALL ... FROM PUBLIC, anon, authenticated;` and `REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;`:
+
+| Object | `PUBLIC` | `anon` | `authenticated` | `service_role` |
+| :--- | :--- | :--- | :--- | :--- |
+| `SCHEMA private` | NONE | NONE | NONE | Full |
+| `private.rate_limits` | NONE | NONE | NONE | Full (via RPC) |
+| `public.sermons` | NONE | `SELECT` | `SELECT, INSERT, UPDATE, DELETE` | Full |
+| `public.events` | NONE | `SELECT` | `SELECT, INSERT, UPDATE, DELETE` | Full |
+| `public.gallery_items` | NONE | `SELECT` | `SELECT, INSERT, UPDATE, DELETE` | Full |
+| `public.testimonies` (base) | NONE | **`INSERT` ONLY** (zero `SELECT`) | `SELECT, INSERT, UPDATE, DELETE` | Full |
+| `public.prayer_requests` | NONE | **`INSERT` ONLY** (zero `SELECT`) | `SELECT, INSERT, UPDATE, DELETE` | Full |
+| `public.contact_messages` | NONE | **`INSERT` ONLY** (zero `SELECT`) | `SELECT, INSERT, UPDATE, DELETE` | Full |
+| `public.admin_profiles` | NONE | **NONE** | `SELECT, INSERT, UPDATE, DELETE` | Full |
+| `public.get_public_testimonies(...)` | NONE | `EXECUTE` | `EXECUTE` | `EXECUTE` |
+| `public.is_active_admin()` | NONE | NONE | `EXECUTE` | `EXECUTE` |
+| `public.is_super_admin()` | NONE | NONE | `EXECUTE` | `EXECUTE` |
+| `public.check_rate_limit(...)` | NONE | NONE | NONE | `EXECUTE` |
+
+---
+
+## 3. Public Testimonies Safe Access (`get_public_testimonies` RPC)
+
+To eliminate any PII exposure on `public.testimonies` AND avoid `security_definer_view` warnings in `supabase/get_advisors`:
+- `anon` has **zero `SELECT`** on base `public.testimonies`.
+- `public.get_public_testimonies(p_limit int default 50, p_offset int default 0)` is defined as `SECURITY DEFINER`, `SET search_path = ''`, `STABLE`, returning `TABLE (id uuid, display_name text, category text, title text, body text, created_at timestamptz)`:
+  - Projects `CASE WHEN t.is_anonymous THEN 'Anonymous Member' ELSE t.author_name END AS display_name`.
+  - Filters strictly `WHERE t.status = 'approved' AND t.consent_publish_online = true`.
+  - Orders by `t.created_at DESC` with clamped `LIMIT LEAST(GREATEST(p_limit, 1), 100)` and `OFFSET GREATEST(p_offset, 0)`.
+  - Never selects or returns `author_email`, `author_phone`, or unmasked anonymous `author_name`.
+
+---
+
+## 4. Role-Scoped RLS Policy Matrix
+
+Every table uses **separate policies explicitly scoped `TO anon` and `TO authenticated`** (never combining roles and never using `auth.role()`) so `anon` queries never evaluate `is_active_admin()` or `is_super_admin()`:
+
+| Table | `TO anon` Policies | `TO authenticated` Policies |
+| :--- | :--- | :--- |
+| `sermons` | `SELECT`: `is_published = true` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
+| `events` | `SELECT`: `is_published = true` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
+| `gallery_items` | `SELECT`: `is_published = true` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
+| `testimonies` | `INSERT`: `status = 'pending' AND is_read_in_service = false` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
+| `prayer_requests` | `INSERT`: `status = 'new'` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
+| `contact_messages` | `INSERT`: `status = 'new'` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
+| `admin_profiles` | *(None)* | `SELECT`: `id = (select auth.uid()) OR public.is_super_admin()`; `INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_super_admin()` |
+
+---
+
+## 5. Indexes, Triggers & Storage Buckets
+
+### 5.1 Indexes & Trigger
+- `public.set_updated_at()` (`SECURITY INVOKER`, `SET search_path = ''`) attached to `admin_profiles`, `sermons`, `events`, and `testimonies`.
+- B-tree indexes: `sermons(is_published, sermon_date DESC)`, `events(is_published, start_at)`, `gallery_items(is_published, display_order, created_at DESC)`, `testimonies(status, consent_publish_online, created_at DESC)`, `testimonies(status, consent_read_in_service, is_read_in_service)`, `prayer_requests(status, created_at DESC)`, `contact_messages(status, created_at DESC)`, `private.rate_limits(window_start)`.
+
+### 5.2 Storage Buckets (`storage.buckets` + `storage.objects`)
+| Bucket ID | Public Read | Size Limit | Allowed MIME Types | Admin Policy (`storage.objects`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `sermon-covers` | `true` | `524288` (512 KB) | `['image/webp', 'image/jpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
+| `event-flyers` | `true` | `524288` (512 KB) | `['image/webp', 'image/jpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
+| `gallery-media` | `true` | `524288` (512 KB) | `['image/webp', 'image/jpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
+| `sermon-audio` | `true` | `26214400` (25 MB) | `['audio/mpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |

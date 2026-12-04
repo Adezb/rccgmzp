@@ -1,0 +1,209 @@
+import { expect, test } from "@playwright/test";
+import {
+  cleanupE2EData,
+  createTestSupabaseClients,
+  E2E_PREFIX,
+  E2E_SLUG_PREFIX,
+} from "../helpers/load-env";
+
+const RUN_ID = Date.now().toString(36);
+const TEXT_SERMON_SLUG = `${E2E_SLUG_PREFIX}text-${RUN_ID}`;
+const MEDIA_SERMON_SLUG = `${E2E_SLUG_PREFIX}media-${RUN_ID}`;
+const UPCOMING_EVENT_TITLE = `${E2E_PREFIX} Victory Convocation ${RUN_ID}`;
+const UPCOMING_EVENT_THEME = `${E2E_PREFIX} Season of Overflow`;
+const PAST_EVENT_TITLE = `${E2E_PREFIX} Past Thanksgiving ${RUN_ID}`;
+const ANON_TESTIMONY_TITLE = `${E2E_PREFIX} Masked Praise ${RUN_ID}`;
+const ANON_SECRET_NAME = `${E2E_PREFIX} Secret Real Name`;
+const ANON_SECRET_EMAIL = "hidden-wall-secret@example.com";
+
+test.describe("Content modules & anonymous public submissions", () => {
+  const { adminClient } = createTestSupabaseClients();
+
+  test.beforeAll(async () => {
+    await cleanupE2EData(adminClient);
+
+    const { error: sermonErr } = await adminClient.from("sermons").insert([
+      {
+        title: `${E2E_PREFIX} Walk in Holiness ${RUN_ID}`,
+        slug: TEXT_SERMON_SLUG,
+        preacher: "Pastor-in-Charge",
+        scripture_reference: "Obadiah 1:17",
+        sermon_date: "2026-12-01",
+        devotional_text: `${E2E_PREFIX} Text-only devotional verifying ADR-0004 fallback rendering.`,
+        youtube_url: null,
+        cover_image_url: null,
+        audio_mp3_url: null,
+        is_published: true,
+      },
+      {
+        title: `${E2E_PREFIX} Fountain of Grace ${RUN_ID}`,
+        slug: MEDIA_SERMON_SLUG,
+        preacher: "Assistant Pastor",
+        scripture_reference: "John 1:16",
+        sermon_date: "2026-12-02",
+        devotional_text: `${E2E_PREFIX} Media-rich sermon verifying YouTube, audio, and MP3 download link.`,
+        youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        cover_image_url: null,
+        audio_mp3_url:
+          "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/sermon-audio/e2e-sample.mp3",
+        is_published: true,
+      },
+    ]);
+    if (sermonErr) throw sermonErr;
+
+    const { error: eventErr } = await adminClient.from("events").insert([
+      {
+        title: UPCOMING_EVENT_TITLE,
+        slug: `${E2E_SLUG_PREFIX}upcoming-${RUN_ID}`,
+        theme: UPCOMING_EVENT_THEME,
+        description: `${E2E_PREFIX} Upcoming sanctuary service gathering.`,
+        start_at: "2027-07-12T09:00:00.000Z",
+        location: "Main Sanctuary, Gbagada",
+        is_published: true,
+      },
+      {
+        title: PAST_EVENT_TITLE,
+        slug: `${E2E_SLUG_PREFIX}past-${RUN_ID}`,
+        theme: `${E2E_PREFIX} Past Harvest Theme`,
+        description: `${E2E_PREFIX} Completed parish programme.`,
+        start_at: "2024-05-12T09:00:00.000Z",
+        location: "Main Sanctuary, Gbagada",
+        is_published: true,
+      },
+    ]);
+    if (eventErr) throw eventErr;
+
+    const { error: testimonyErr } = await adminClient.from("testimonies").insert({
+      author_name: ANON_SECRET_NAME,
+      author_email: ANON_SECRET_EMAIL,
+      author_phone: "+2348099001122",
+      category: "Thanksgiving",
+      title: ANON_TESTIMONY_TITLE,
+      body: `${E2E_PREFIX} Praising God for answered prayers with masked attribution.`,
+      is_anonymous: true,
+      consent_read_in_service: true,
+      consent_publish_online: true,
+      status: "approved",
+      is_read_in_service: false,
+    });
+    if (testimonyErr) throw testimonyErr;
+  });
+
+  test.afterAll(async () => {
+    await cleanupE2EData(adminClient);
+  });
+
+  test("Sermons render text-only default cover vs conditional YouTube, audio & Download MP3", async ({
+    page,
+  }) => {
+    await page.goto(`/sermons/${TEXT_SERMON_SLUG}`, {
+      waitUntil: "networkidle",
+    });
+    const coverImg = page.locator("article img").first();
+    await expect(coverImg).toHaveAttribute(
+      "src",
+      /default-sermon-cover\.webp/
+    );
+    await expect(page.locator("audio")).toHaveCount(0);
+    await expect(page.locator('iframe[src*="youtube"]')).toHaveCount(0);
+
+    await page.goto(`/sermons/${MEDIA_SERMON_SLUG}`, {
+      waitUntil: "networkidle",
+    });
+    await expect(
+      page.locator('iframe[src*="youtube-nocookie.com"]')
+    ).toHaveCount(1);
+    await expect(page.locator('audio[preload="none"]')).toHaveCount(1);
+    const mp3Link = page
+      .locator("a[download]")
+      .filter({ hasText: "Download MP3" });
+    await expect(mp3Link).toHaveAttribute(
+      "href",
+      new RegExp(`download=${MEDIA_SERMON_SLUG}\\.mp3`)
+    );
+  });
+
+  test("Events Upcoming/Past tabs and optional program theme display", async ({
+    page,
+  }) => {
+    await page.goto("/events", { waitUntil: "networkidle" });
+    await expect(page.locator("main")).toContainText(UPCOMING_EVENT_TITLE);
+    await expect(page.locator("main")).toContainText(UPCOMING_EVENT_THEME);
+    await expect(page.locator("main")).not.toContainText(PAST_EVENT_TITLE);
+
+    await page.getByRole("link", { name: "Past Events" }).click();
+    await expect(page).toHaveURL(/view=past/);
+    await expect(page.locator("main")).toContainText(PAST_EVENT_TITLE);
+  });
+
+  test("Testimonies mask anonymous authors cleanly and allow no-login UI submission", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/testimonies", { waitUntil: "networkidle" });
+
+    const pageHtml = await page.content();
+    expect(pageHtml).toContain(ANON_TESTIMONY_TITLE);
+    expect(pageHtml).toContain("Anonymous Member");
+    expect(pageHtml).not.toContain(ANON_SECRET_NAME);
+    expect(pageHtml).not.toContain(ANON_SECRET_EMAIL);
+    expect(pageHtml).not.toContain("+2348099001122");
+
+    const form = page.locator("#share-testimony form");
+    await form.getByLabel(/Your Full Name/i).fill(`${E2E_PREFIX} Testifier ${testInfo.project.name}`);
+    await form.getByLabel(/Publish anonymously/i).check();
+    await form.getByLabel(/Testimony Category/i).selectOption("Healing");
+    await form
+      .getByLabel(/Testimony Headline/i)
+      .fill(`${E2E_PREFIX} UI Healing Praise ${RUN_ID}`);
+    await form
+      .getByRole("textbox", { name: /Your Testimony/i })
+      .fill(`${E2E_PREFIX} Thanking the Lord Jesus for complete restoration and joy.`);
+
+    await form.getByRole("button", { name: "Submit Testimony" }).click();
+    await expect(
+      form.locator('[role="status"]')
+    ).toContainText("Praise the Lord", { timeout: 10000 });
+  });
+
+  test("Confidential Prayer Request and Contact forms validate & submit cleanly", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/prayer-request", { waitUntil: "networkidle" });
+    const prayerForm = page.locator("main form");
+    await prayerForm.getByLabel(/Submit completely anonymously/i).check();
+    await prayerForm
+      .getByLabel(/Your Prayer Request/i)
+      .fill(
+        `${E2E_PREFIX} Anonymous prayer request from ${testInfo.project.name} (${RUN_ID}).`
+      );
+    await prayerForm
+      .getByRole("button", { name: "Submit Prayer Request" })
+      .click();
+    await expect(prayerForm.locator('[role="status"]')).toContainText(
+      "in strict confidence",
+      { timeout: 10000 }
+    );
+
+    await page.goto("/contact", { waitUntil: "networkidle" });
+    const contactForm = page.locator("main form");
+    await contactForm
+      .getByLabel(/Your Name/i)
+      .fill(`${E2E_PREFIX} Contact Visitor ${testInfo.project.name}`);
+    await contactForm
+      .getByLabel(/Email Address/i)
+      .fill("e2e-contact-visitor@example.com");
+    await contactForm
+      .getByLabel(/Subject/i)
+      .fill(`${E2E_PREFIX} Ministry Enquiry ${RUN_ID}`);
+    await contactForm
+      .getByLabel(/Message/i)
+      .fill(
+        `${E2E_PREFIX} Would like to connect with the Technical/Media Team (${RUN_ID}).`
+      );
+    await contactForm.getByRole("button", { name: "Send Message" }).click();
+    await expect(contactForm.locator('[role="status"]')).toContainText(
+      "Thank you for contacting RCCG Mount Zion Parish",
+      { timeout: 10000 }
+    );
+  });
+});
