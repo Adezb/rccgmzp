@@ -3,6 +3,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 
+const SHOW_HQ_TRANSMISSION_CARD: boolean = false;
+
 export function ServiceScheduleSection() {
   return (
     <section
@@ -15,21 +17,38 @@ export function ServiceScheduleSection() {
           headingId="schedule-heading"
           eyebrow="Gather With Us"
           title="Weekly & Monthly Service Schedule"
-          subtitle="Join our regular in-person sanctuary services in Ifako, Gbagada, and our monthly live online transmissions with RCCG Headquarters."
+          subtitle={
+            SHOW_HQ_TRANSMISSION_CARD
+              ? "Join our regular in-person sanctuary services in Ifako, Gbagada, and our monthly live online transmissions with RCCG Headquarters."
+              : "Join our regular in-person sanctuary services and midweek fellowships in Ifako, Gbagada."
+          }
         />
 
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div
+          className={`grid grid-cols-1 gap-6 ${
+            SHOW_HQ_TRANSMISSION_CARD ? "lg:grid-cols-3" : "md:grid-cols-2"
+          }`}
+        >
           {/* 1. Regular Sundays */}
           <Card className="flex flex-col justify-between">
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <Badge tone="navy" icon={<Sun className="size-3.5" />}>
-                  In-Person Sanctuary
+                  {SHOW_HQ_TRANSMISSION_CARD
+                    ? "In-Person Sanctuary"
+                    : "In-Person & Online"}
                 </Badge>
               </div>
               <h3 className="font-display text-2xl font-bold text-[#0b1d3a]">
-                Regular Sundays (2nd – 5th Sundays)
+                {SHOW_HQ_TRANSMISSION_CARD
+                  ? "Regular Sundays (2nd – 5th Sundays)"
+                  : "Sunday Services"}
               </h3>
+              {!SHOW_HQ_TRANSMISSION_CARD ? (
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#16325c]">
+                  Regular Sundays (2nd – 5th Sundays) · In-Person Sanctuary
+                </p>
+              ) : null}
               <dl className="divide-y divide-[#0b1d3a]/10 text-sm">
                 <div className="flex items-center justify-between gap-4 py-3">
                   <dt className="font-semibold text-[#0b1d3a]">First Service</dt>
@@ -49,39 +68,62 @@ export function ServiceScheduleSection() {
                     9:45 AM – 11:30 AM
                   </dd>
                 </div>
+                {!SHOW_HQ_TRANSMISSION_CARD ? (
+                  <div className="space-y-1 py-3">
+                    <dt className="flex items-center gap-1.5 font-semibold text-[#0b1d3a]">
+                      <Tv
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-[#9a7209]"
+                      />
+                      <span>
+                        First Sunday of Every Month · Monthly Thanksgiving
+                        Service
+                      </span>
+                    </dt>
+                    <dd className="text-[#475569]">
+                      Online only — live transmission via{" "}
+                      <strong className="text-[#0b1d3a]">Dove TV</strong> &amp;{" "}
+                      <strong className="text-[#0b1d3a]">YouTube Live</strong>
+                    </dd>
+                  </div>
+                ) : null}
               </dl>
             </div>
             <p className="mt-4 text-xs font-medium text-[#475569]">
-              45 Yetunde Brown Street, Ifako, Gbagada, Lagos
+              {SHOW_HQ_TRANSMISSION_CARD
+                ? "45 Yetunde Brown Street, Ifako, Gbagada, Lagos"
+                : "In-person location (2nd – 5th Sundays): 45 Yetunde Brown Street, Ifako, Gbagada, Lagos"}
             </p>
           </Card>
 
           {/* 2. First Sundays */}
-          <Card className="flex flex-col justify-between border-[#9a7209]/35 bg-[#0b1d3a] text-white">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <Badge
-                  tone="gold"
-                  icon={<Tv className="size-3.5" />}
-                  className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
-                >
-                  Monthly HQ Transmission
-                </Badge>
+          {SHOW_HQ_TRANSMISSION_CARD ? (
+            <Card dark className="flex flex-col justify-between">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <Badge
+                    tone="gold"
+                    icon={<Tv className="size-3.5" />}
+                    className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
+                  >
+                    Monthly HQ Transmission
+                  </Badge>
+                </div>
+                <h3 className="font-display text-2xl font-bold text-white">
+                  First Sundays (Monthly Thanksgiving Service)
+                </h3>
+                <p className="text-sm leading-relaxed text-white/90">
+                  Every first Sunday of the month, our congregation connects for
+                  the live online transmission with RCCG Headquarters via{" "}
+                  <strong className="text-[#f3e4b2]">Dove TV</strong> or{" "}
+                  <strong className="text-[#f3e4b2]">YouTube Live</strong>.
+                </p>
               </div>
-              <h3 className="font-display text-2xl font-bold text-white">
-                First Sundays (Monthly Thanksgiving Service)
-              </h3>
-              <p className="text-sm leading-relaxed text-white/90">
-                Every first Sunday of the month, our congregation connects for
-                the live online transmission with RCCG Headquarters via{" "}
-                <strong className="text-[#f3e4b2]">Dove TV</strong> or{" "}
-                <strong className="text-[#f3e4b2]">YouTube Live</strong>.
+              <p className="mt-6 border-t border-white/15 pt-3 text-xs font-semibold text-[#f3e4b2]">
+                Broadcast Channels: Dove TV · YouTube Live
               </p>
-            </div>
-            <p className="mt-6 border-t border-white/15 pt-3 text-xs font-semibold text-[#f3e4b2]">
-              Broadcast Channels: Dove TV · YouTube Live
-            </p>
-          </Card>
+            </Card>
+          ) : null}
 
           {/* 3. Midweek Services */}
           <Card className="flex flex-col justify-between">

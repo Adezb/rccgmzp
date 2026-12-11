@@ -1,10 +1,10 @@
 "use client";
 
 import { Heart, Menu, X } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BrandLockup } from "@/components/layout/BrandLockup";
 
 const NAV_ITEMS = [
   { href: "/", label: "Home" },
@@ -219,26 +219,9 @@ export function SiteHeader() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 xl:gap-4">
           <Link
             href="/"
-            className="flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg pr-1 text-white transition hover:text-[#f3e4b2] xl:gap-3"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-offset-4"
           >
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-white p-0.5 shadow-sm ring-2 ring-[#c59b27]/75 xl:size-11">
-              <Image
-                src="/images/rccg-site-icon.png"
-                alt=""
-                width={300}
-                height={300}
-                priority
-                className="size-full rounded-full object-contain"
-              />
-            </span>
-            <span className="flex flex-col leading-tight whitespace-nowrap">
-              <span className="font-display text-base font-bold tracking-wide text-white xl:text-xl">
-                RCCG Mount Zion Parish
-              </span>
-              <span className="text-[0.65rem] font-semibold tracking-[0.12em] text-[#f3e4b2] uppercase xl:text-[0.7rem]">
-                Area 15 · Zone 3 · LP 44
-              </span>
-            </span>
+            <BrandLockup variant="header" priority />
           </Link>
 
           <nav
@@ -314,25 +297,13 @@ export function SiteHeader() {
             className="mzp-drawer-sheet p-5"
           >
             <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-4">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-white p-0.5 shadow-sm ring-2 ring-[#c59b27]/75">
-                  <Image
-                    src="/images/rccg-site-icon.png"
-                    alt=""
-                    width={300}
-                    height={300}
-                    className="size-full rounded-full object-contain"
-                  />
-                </span>
-                <div className="flex flex-col leading-tight">
-                  <p className="font-display text-lg font-bold text-white">
-                    RCCG Mount Zion Parish
-                  </p>
-                  <p className="text-[0.65rem] font-semibold tracking-[0.12em] text-[#f3e4b2] uppercase">
-                    Area 15 · Zone 3 · LP 44
-                  </p>
-                </div>
-              </div>
+              <Link
+                href="/"
+                onClick={closeDrawer}
+                className="inline-flex min-h-11 shrink-0 items-center rounded-lg"
+              >
+                <BrandLockup variant="drawer" />
+              </Link>
               <button
                 type="button"
                 onClick={closeDrawer}

@@ -1,6 +1,6 @@
 import { Mail, MapPin, ShieldCheck } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
+import { BrandLockup } from "@/components/layout/BrandLockup";
 
 const FOOTER_LINKS = [
   { href: "/", label: "Home" },
@@ -19,25 +19,12 @@ export function SiteFooter() {
     <footer className="border-t-4 border-[#c59b27] bg-[#0b1d3a] text-white">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-3">
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-white p-0.5 shadow-sm ring-2 ring-[#c59b27]/75">
-              <Image
-                src="/images/rccg-site-icon.png"
-                alt=""
-                width={300}
-                height={300}
-                className="size-full rounded-full object-contain"
-              />
-            </span>
-            <div>
-              <p className="text-xs font-bold tracking-[0.16em] text-[#f3e4b2] uppercase">
-                Area 15 · Zone 3 · LP 44
-              </p>
-              <h2 className="mt-0.5 font-display text-2xl font-bold text-white">
-                RCCG Mount Zion Parish
-              </h2>
-            </div>
-          </div>
+          <Link
+            href="/"
+            className="inline-flex items-center rounded-lg focus-visible:outline-offset-4"
+          >
+            <BrandLockup variant="footer" />
+          </Link>
 
           <p className="flex items-start gap-2.5 text-sm leading-relaxed text-white/85">
             <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#f3e4b2]" />

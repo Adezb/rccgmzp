@@ -9,6 +9,7 @@ import {
   compressImageForUpload,
   validateAudioMp3File,
 } from "@/lib/media/compress-image";
+import { DEFAULT_SERMON_COVER_IMAGE } from "@/lib/media/storage";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Sermon } from "@/types/database";
 
@@ -396,7 +397,7 @@ export function SermonForm({
           <p className="text-xs text-[#64748b]">
             Automatically compressed client-side to WebP (max 1600px, ≤ 400 KB
             target; JPEG fallback ≤ 512 KB). If omitted,{" "}
-            <code>/images/default-sermon-cover.webp</code> is used.
+            <code>{DEFAULT_SERMON_COVER_IMAGE}</code> is used.
           </p>
 
           {coverStatus ? (

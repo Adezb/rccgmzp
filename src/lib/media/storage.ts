@@ -1,3 +1,5 @@
+export const DEFAULT_SERMON_COVER_IMAGE = "/images/sermon-image.webp";
+
 /**
  * Appends Supabase Storage's ?download=<slug>.mp3 query parameter so browsers
  * download sermon audio files rather than streaming in-tab across origins.

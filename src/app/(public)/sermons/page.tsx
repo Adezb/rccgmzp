@@ -12,7 +12,10 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { sanitizePostgrestSearchTerm } from "@/lib/media/storage";
+import {
+  DEFAULT_SERMON_COVER_IMAGE,
+  sanitizePostgrestSearchTerm,
+} from "@/lib/media/storage";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import type { Sermon } from "@/types/database";
 
@@ -171,21 +174,23 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
               {sermons.map((sermon) => (
                 <Card
                   key={sermon.id}
-                  className="flex flex-col justify-between overflow-hidden p-0"
+                  padded={false}
+                  className="flex flex-col justify-between overflow-hidden"
                 >
                   <div>
-                    <Image
-                      src={
-                        sermon.cover_image_url ??
-                        "/images/default-sermon-cover.webp"
-                      }
-                      alt={`Cover artwork for ${sermon.title}`}
-                      width={1200}
-                      height={675}
-                      loading="lazy"
-                      unoptimized
-                      className="aspect-video w-full object-cover"
-                    />
+                    <div className="relative aspect-video overflow-hidden">
+                      <Image
+                        src={
+                          sermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE
+                        }
+                        alt={`Cover artwork for ${sermon.title}`}
+                        fill
+                        sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                        loading="lazy"
+                        unoptimized={Boolean(sermon.cover_image_url)}
+                        className="object-cover"
+                      />
+                    </div>
 
                     <div className="space-y-3 p-5">
                       <div className="flex flex-wrap gap-1.5">

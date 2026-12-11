@@ -14,7 +14,10 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { buildSermonMp3DownloadUrl } from "@/lib/media/storage";
+import {
+  DEFAULT_SERMON_COVER_IMAGE,
+  buildSermonMp3DownloadUrl,
+} from "@/lib/media/storage";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { toYouTubeNoCookieEmbedUrl } from "@/lib/validators/sermon";
 
@@ -151,16 +154,16 @@ export default async function SermonDetailPage({
         </div>
       </header>
 
-      <div className="overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-white shadow-xs">
+      <div className="relative aspect-video overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-white shadow-xs">
         <Image
-          src={sermon.cover_image_url ?? "/images/default-sermon-cover.webp"}
+          src={sermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE}
           alt={`Cover artwork for ${sermon.title}`}
-          width={1200}
-          height={675}
+          fill
+          sizes="(max-width: 896px) 100vw, 896px"
           priority
           fetchPriority="high"
-          unoptimized
-          className="aspect-video w-full object-cover"
+          unoptimized={Boolean(sermon.cover_image_url)}
+          className="object-cover"
         />
       </div>
 

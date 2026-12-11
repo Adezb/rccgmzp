@@ -102,7 +102,7 @@ test.describe("Content modules & anonymous public submissions", () => {
     const coverImg = page.locator("article img").first();
     await expect(coverImg).toHaveAttribute(
       "src",
-      /default-sermon-cover\.webp/
+      /sermon-image\.webp/
     );
     await expect(page.locator("audio")).toHaveCount(0);
     await expect(page.locator('iframe[src*="youtube"]')).toHaveCount(0);

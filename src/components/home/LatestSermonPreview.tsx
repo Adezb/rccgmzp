@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
+import { DEFAULT_SERMON_COVER_IMAGE } from "@/lib/media/storage";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import type { Sermon } from "@/types/database";
 
@@ -51,20 +52,17 @@ export async function LatestSermonPreview() {
       />
 
       {latestSermon ? (
-        <Card className="overflow-hidden p-0">
+        <Card padded={false} className="overflow-hidden">
           <div className="grid items-stretch md:grid-cols-12">
-            <div className="md:col-span-5">
+            <div className="relative aspect-video overflow-hidden md:col-span-5 md:aspect-auto md:min-h-[280px]">
               <Image
-                src={
-                  latestSermon.cover_image_url ??
-                  "/images/default-sermon-cover.webp"
-                }
+                src={latestSermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE}
                 alt={`Cover artwork for ${latestSermon.title}`}
-                width={1200}
-                height={675}
+                fill
+                sizes="(max-width: 767px) 100vw, 42vw"
                 loading="lazy"
-                unoptimized
-                className="aspect-video h-full w-full object-cover"
+                unoptimized={Boolean(latestSermon.cover_image_url)}
+                className="object-cover"
               />
             </div>
 
@@ -116,17 +114,16 @@ export async function LatestSermonPreview() {
           </div>
         </Card>
       ) : (
-        <Card className="overflow-hidden p-0">
+        <Card padded={false} className="overflow-hidden">
           <div className="grid items-stretch md:grid-cols-12">
-            <div className="md:col-span-5">
+            <div className="relative aspect-video overflow-hidden md:col-span-5 md:aspect-auto md:min-h-[280px]">
               <Image
-                src="/images/default-sermon-cover.webp"
-                alt="RCCG Mount Zion Parish default sermon devotional artwork"
-                width={1200}
-                height={675}
+                src={DEFAULT_SERMON_COVER_IMAGE}
+                alt="Open Bible and handwritten sermon study notes on a warm wooden desk"
+                fill
+                sizes="(max-width: 767px) 100vw, 42vw"
                 loading="lazy"
-                unoptimized
-                className="aspect-video h-full w-full object-cover"
+                className="object-cover"
               />
             </div>
 
