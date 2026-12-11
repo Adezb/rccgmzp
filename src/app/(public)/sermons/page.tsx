@@ -9,6 +9,7 @@ import {
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { PageHero } from "@/components/PageHero";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -16,16 +17,18 @@ import {
   DEFAULT_SERMON_COVER_IMAGE,
   sanitizePostgrestSearchTerm,
 } from "@/lib/media/storage";
+import { buildPageMetadata } from "@/lib/metadata";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import type { Sermon } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Sermons & Devotionals",
   description:
     "Browse Sunday sermons, weekly devotionals, YouTube broadcasts, and downloadable MP3 teachings from RCCG Mount Zion Parish, Gbagada, Lagos.",
-};
+  path: "/sermons",
+});
 
 const PAGE_SIZE = 12;
 
@@ -85,27 +88,14 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
 
   return (
     <div>
-      <section className="border-b border-[#c59b27]/30 bg-[#0b1d3a] py-14 text-white sm:py-20">
-        <div className="mx-auto max-w-7xl space-y-4 px-4 sm:px-6">
-          <Badge
-            tone="gold"
-            icon={<BookOpen className="size-3.5" />}
-            className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
-          >
-            Word of Life Archive
-          </Badge>
-          <h1
-            style={{ fontSize: "var(--text-h1)" }}
-            className="font-display font-bold tracking-tight text-white"
-          >
-            Sermons &amp; Weekly Devotionals
-          </h1>
-          <p className="prose-devotional text-base leading-relaxed text-white/90 sm:text-lg">
-            Read scripture-anchored devotionals, watch YouTube messages, and
-            download MP3 teachings from RCCG Mount Zion Parish.
-          </p>
-        </div>
-      </section>
+      <PageHero
+        badge="Word of Life Archive"
+        badgeIcon={<BookOpen className="size-3.5" />}
+        title="Sermons & Weekly Devotionals"
+        subtitle="Read scripture-anchored devotionals, watch YouTube messages, and download MP3 teachings from RCCG Mount Zion Parish."
+        imageSrc="/images/sermon-image.webp"
+        imageAlt="Open Bible and sermon teaching at RCCG Mount Zion Parish"
+      />
 
       <section className="mx-auto max-w-7xl space-y-8 px-4 py-12 sm:px-6 sm:py-16">
         <search>

@@ -1,4 +1,5 @@
 import { Building2, Landmark } from "lucide-react";
+import Image from "next/image";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { CopyButton } from "@/components/ui/CopyButton";
@@ -10,6 +11,10 @@ interface BankAccountCardProps {
   accountNumber: string;
   narrationHint: string;
   badgeText: string;
+  logoSrc: string;
+  logoAlt: string;
+  logoWidth: number;
+  logoHeight: number;
   featured?: boolean;
 }
 
@@ -20,6 +25,10 @@ export function BankAccountCard({
   accountNumber,
   narrationHint,
   badgeText,
+  logoSrc,
+  logoAlt,
+  logoWidth,
+  logoHeight,
   featured = false,
 }: BankAccountCardProps) {
   return (
@@ -53,30 +62,48 @@ export function BankAccountCard({
           </p>
         </div>
 
-        <dl className="space-y-3 rounded-xl border border-[#0b1d3a]/12 bg-[#faf9f6] p-4">
-          <div>
-            <dt className="text-xs font-bold tracking-wider text-[#475569] uppercase">
-              Account Name
-            </dt>
-            <dd className="mt-0.5 text-sm font-bold text-[#0b1d3a]">
-              {accountName}
-            </dd>
+        <div className="rounded-xl border border-[#0b1d3a]/12 bg-[#faf9f6] p-4">
+          <div className="flex flex-col-reverse gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <dl className="min-w-0 space-y-3">
+              <div>
+                <dt className="text-xs font-bold tracking-wider text-[#475569] uppercase">
+                  Account Name
+                </dt>
+                <dd className="mt-0.5 text-sm font-bold text-[#0b1d3a]">
+                  {accountName}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-bold tracking-wider text-[#475569] uppercase">
+                  Account Number
+                </dt>
+                <dd className="mt-0.5 font-mono text-3xl font-bold tracking-wider whitespace-nowrap text-[#0b1d3a] tabular-nums">
+                  {accountNumber}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="shrink-0">
+              <div className="flex h-16 w-40 items-center justify-center rounded-xl border border-slate-200/80 bg-white px-3 py-2 shadow-2xs sm:h-[72px] sm:w-44">
+                <Image
+                  src={logoSrc}
+                  alt={logoAlt}
+                  width={logoWidth}
+                  height={logoHeight}
+                  sizes="(max-width: 639px) 160px, 176px"
+                  className="h-auto max-h-full w-auto max-w-full object-contain"
+                />
+              </div>
+            </div>
           </div>
-          <div>
-            <dt className="text-xs font-bold tracking-wider text-[#475569] uppercase">
-              Account Number
-            </dt>
-            <dd className="mt-0.5 font-mono text-3xl font-bold tracking-wider text-[#0b1d3a] tabular-nums">
-              {accountNumber}
-            </dd>
-          </div>
-          <div>
+
+          <dl className="mt-4 border-t border-[#0b1d3a]/10 pt-3">
             <dt className="text-xs font-bold tracking-wider text-[#475569] uppercase">
               Suggested Narration
             </dt>
             <dd className="mt-0.5 text-sm text-[#475569]">{narrationHint}</dd>
-          </div>
-        </dl>
+          </dl>
+        </div>
       </div>
 
       <div className="pt-1">

@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
+import { PageHero } from "@/components/PageHero";
 import { GalleryLightbox } from "@/components/about/GalleryLightbox";
-import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
+import { buildPageMetadata } from "@/lib/metadata";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import type { GalleryItem } from "@/types/database";
 
 export const revalidate = 60;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "About Us",
   description:
     "Discover the mission, vision, H.I.G.H.E.R. core values, and parish photo gallery of RCCG Mount Zion Parish, Ifako, Gbagada, Lagos.",
-};
+  path: "/about",
+});
 
 const RCCG_VISION_MISSION_POINTS = [
   "To make heaven.",
@@ -82,28 +84,22 @@ export default async function AboutPage() {
   return (
     <div>
       {/* Hero Banner */}
-      <section className="border-b border-[#c59b27]/30 bg-[#0b1d3a] py-14 text-white sm:py-20">
-        <div className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6">
-          <Badge
-            tone="gold"
-            className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
-          >
-            Area 15 · Zone 3 · Lagos Province 44
-          </Badge>
-          <h1
-            style={{ fontSize: "var(--text-h1)" }}
-            className="font-display font-bold tracking-tight text-white"
-          >
-            About RCCG Mount Zion Parish
-          </h1>
-          <p className="prose-devotional text-base leading-relaxed text-white/90 sm:text-lg">
+      <PageHero
+        badge="Area 15 · Zone 3 · Lagos Province 44"
+        title="About RCCG Mount Zion Parish"
+        subtitle={
+          <>
             Rooted in the prophetic promise of{" "}
             <strong className="text-[#f3e4b2]">Obadiah 1:17</strong>, Mount Zion
             Parish is a vibrant parish of The Redeemed Christian Church of God
             located at 45 Yetunde Brown Street, Ifako, Gbagada, Lagos—raising a
             holy, prayerful, and compassionate people for Christ.
-          </p>
-          <div className="flex flex-wrap gap-3 pt-2">
+          </>
+        }
+        imageSrc="/images/hero-about.webp"
+        imageAlt="RCCG Mount Zion Parish sanctuary and congregation in Ifako, Gbagada, Lagos"
+        actions={
+          <>
             <ButtonLink href="/departments" variant="gold">
               Explore Ministries
             </ButtonLink>
@@ -114,9 +110,9 @@ export default async function AboutPage() {
             >
               Visit or Contact Us
             </ButtonLink>
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      />
 
       {/* Vision & Mission */}
       <section

@@ -10,14 +10,33 @@ import "./globals.css";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/ui/ToastRegion";
+import { DEFAULT_OG_IMAGE, getSiteUrl, SITE_NAME } from "@/lib/metadata";
+
+const ROOT_TITLE = "RCCG Mount Zion Parish | Gbagada, Lagos";
+const ROOT_DESCRIPTION =
+  "Official website of The Redeemed Christian Church of God, Mount Zion Parish (Area 15, Zone 3, LP 44), 45 Yetunde Brown Street, Ifako, Gbagada, Lagos, Nigeria.";
 
 export const metadata: Metadata = {
+  metadataBase: getSiteUrl(),
   title: {
-    default: "RCCG Mount Zion Parish | Gbagada, Lagos",
-    template: "%s | RCCG Mount Zion Parish",
+    default: ROOT_TITLE,
+    template: `%s | ${SITE_NAME}`,
   },
-  description:
-    "Official website of The Redeemed Christian Church of God, Mount Zion Parish (Area 15, Zone 3, LP 44), 45 Yetunde Brown Street, Ifako, Gbagada, Lagos, Nigeria.",
+  description: ROOT_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    locale: "en_NG",
+    siteName: SITE_NAME,
+    title: ROOT_TITLE,
+    description: ROOT_DESCRIPTION,
+    images: [DEFAULT_OG_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: ROOT_TITLE,
+    description: ROOT_DESCRIPTION,
+    images: [DEFAULT_OG_IMAGE.url],
+  },
   icons: {
     icon: [{ url: "/images/rccg-site-icon.png", type: "image/png" }],
     shortcut: [{ url: "/images/rccg-site-icon.png", type: "image/png" }],

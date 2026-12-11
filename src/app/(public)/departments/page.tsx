@@ -1,42 +1,31 @@
 import { ArrowRight, Users } from "lucide-react";
 import type { Metadata } from "next";
+import { PageHero } from "@/components/PageHero";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { JOINING_STEPS, PARISH_DEPARTMENTS } from "@/data/departments";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Departments & Ministries",
   description:
     "Serve God and our parish family across 11 active ministry departments at RCCG Mount Zion Parish, Ifako, Gbagada, Lagos.",
-};
+  path: "/departments",
+});
 
 export default function DepartmentsPage() {
   return (
     <div>
-      <section className="border-b border-[#c59b27]/30 bg-[#0b1d3a] py-14 text-white sm:py-20">
-        <div className="mx-auto max-w-7xl space-y-4 px-4 sm:px-6">
-          <Badge
-            tone="gold"
-            icon={<Users className="size-3.5" />}
-            className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
-          >
-            11 Parish Ministries
-          </Badge>
-          <h1
-            style={{ fontSize: "var(--text-h1)" }}
-            className="font-display font-bold tracking-tight text-white"
-          >
-            Parish Departments &amp; Ministries
-          </h1>
-          <p className="prose-devotional text-base leading-relaxed text-white/90 sm:text-lg">
-            Every believer is gifted for kingdom service. Discover where your
-            gifts fit across our eleven active parish departments in RCCG Mount
-            Zion Parish.
-          </p>
-        </div>
-      </section>
+      <PageHero
+        badge="11 Parish Ministries"
+        badgeIcon={<Users className="size-3.5" />}
+        title="Parish Departments & Ministries"
+        subtitle="Every believer is gifted for kingdom service. Discover where your gifts fit across our eleven active parish departments in RCCG Mount Zion Parish."
+        imageSrc="/images/hero-departments.webp"
+        imageAlt="Ministry workers and parish departments serving together at RCCG Mount Zion Parish"
+      />
 
       {/* 11 Departments Grid */}
       <section

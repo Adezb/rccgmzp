@@ -1,40 +1,30 @@
 import { Clock, Lock, Mail, MapPin } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PageHero } from "@/components/PageHero";
 import { ContactForm } from "@/components/pastoral/ContactForm";
-import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Contact Us",
   description:
     "Reach the Parish Office at RCCG Mount Zion Parish (Area 15, Zone 3, LP 44), 45 Yetunde Brown Street, Ifako, Gbagada, Lagos, Nigeria.",
-};
+  path: "/contact",
+});
 
 export default function ContactPage() {
   return (
     <div>
-      <section className="border-b border-[#c59b27]/30 bg-[#0b1d3a] py-14 text-white sm:py-20">
-        <div className="mx-auto max-w-7xl space-y-4 px-4 sm:px-6">
-          <Badge
-            tone="gold"
-            icon={<MapPin className="size-3.5" />}
-            className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
-          >
-            Area 15 &bull; Zone 3 &bull; Lagos Province 44
-          </Badge>
-          <h1
-            style={{ fontSize: "var(--text-h1)" }}
-            className="font-display font-bold tracking-tight text-white"
-          >
-            Contact RCCG Mount Zion Parish
-          </h1>
-          <p className="prose-devotional text-base leading-relaxed text-white/90 sm:text-lg">
-            Plan your first visit, enquire about joining a ministry department,
-            or reach our Parish Office directly in Gbagada, Lagos.
-          </p>
-        </div>
-      </section>
+      <PageHero
+        badge={<>Area 15 &bull; Zone 3 &bull; Lagos Province 44</>}
+        badgeIcon={<MapPin className="size-3.5" />}
+        title="Contact RCCG Mount Zion Parish"
+        subtitle="Plan your first visit, enquire about joining a ministry department, or reach our Parish Office directly in Gbagada, Lagos."
+        imageSrc="/images/hero-contact.webp"
+        imageAlt="Welcoming sanctuary entrance of RCCG Mount Zion Parish in Ifako, Gbagada, Lagos"
+        hideImageOnMobile
+      />
 
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-start">

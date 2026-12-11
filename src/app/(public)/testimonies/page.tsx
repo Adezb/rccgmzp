@@ -1,11 +1,14 @@
 import { HeartHandshake, MessageSquareQuote, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PageHero } from "@/components/PageHero";
+import { ShareTestimonyButton } from "@/components/testimonies/ShareTestimonyButton";
 import { TestimonyForm } from "@/components/testimonies/TestimonyForm";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
+import { buildPageMetadata } from "@/lib/metadata";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import {
   formatLagosTestimonyDate,
@@ -16,11 +19,12 @@ import type { PublicTestimony } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Testimonies",
   description:
     "Read inspiring testimonies of God's faithfulness from RCCG Mount Zion Parish, Gbagada, Lagos, or share what the Lord has done for you.",
-};
+  path: "/testimonies",
+});
 
 interface TestimoniesPageProps {
   searchParams: Promise<{ category?: string }>;
@@ -58,37 +62,16 @@ export default async function TestimoniesPage({
 
   return (
     <div>
-      <section className="border-b border-[#c59b27]/30 bg-[#0b1d3a] py-14 text-white sm:py-20">
-        <div className="mx-auto max-w-7xl space-y-5 px-4 sm:px-6">
-          <Badge
-            tone="gold"
-            icon={<Sparkles className="size-3.5" />}
-            className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
-          >
-            Psalm 107:2 &bull; Let the Redeemed Say So
-          </Badge>
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="space-y-4">
-              <h1
-                style={{ fontSize: "var(--text-h1)" }}
-                className="font-display font-bold tracking-tight text-white"
-              >
-                Stories of God&apos;s Faithfulness
-              </h1>
-              <p className="prose-devotional text-base leading-relaxed text-white/90 sm:text-lg">
-                Rejoice with our parish family as we celebrate healing,
-                provision, deliverance, and answered prayers at Mount Zion
-                Parish, Gbagada.
-              </p>
-            </div>
-            <div>
-              <ButtonLink href="#share-testimony" variant="gold" size="lg">
-                Share Your Testimony
-              </ButtonLink>
-            </div>
-          </div>
-        </div>
-      </section>
+      <PageHero
+        badge={<>Psalm 107:2 &bull; Let the Redeemed Say So</>}
+        badgeIcon={<Sparkles className="size-3.5" />}
+        title="Stories of God's Faithfulness"
+        subtitle="Rejoice with our parish family as we celebrate healing, provision, deliverance, and answered prayers at Mount Zion Parish, Gbagada."
+        imageSrc="/images/hero-testimonies.webp"
+        imageAlt="Congregation rejoicing in thanksgiving and praise at RCCG Mount Zion Parish"
+        hideImageOnMobile
+        actions={<ShareTestimonyButton />}
+      />
 
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-start">

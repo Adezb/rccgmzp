@@ -18,6 +18,7 @@ import {
   DEFAULT_SERMON_COVER_IMAGE,
   buildSermonMp3DownloadUrl,
 } from "@/lib/media/storage";
+import { buildPageMetadata } from "@/lib/metadata";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { toYouTubeNoCookieEmbedUrl } from "@/lib/validators/sermon";
 
@@ -47,7 +48,7 @@ export async function generateMetadata({
 
   const { data } = await supabase
     .from("sermons")
-    .select("title, preacher, scripture_reference")
+    .select("title, preacher, scripture_reference, cover_image_url")
     .eq("slug", slug)
     .eq("is_published", true)
     .maybeSingle();
@@ -56,10 +57,14 @@ export async function generateMetadata({
     return { title: "Sermon Not Found" };
   }
 
-  return {
+  return buildPageMetadata({
     title: data.title,
     description: `${data.title} by ${data.preacher} (${data.scripture_reference}) — RCCG Mount Zion Parish.`,
-  };
+    path: `/sermons/${slug}`,
+    imageUrl: data.cover_image_url,
+    imageAlt: `Cover artwork for ${data.title}`,
+    type: "article",
+  });
 }
 
 export default async function SermonDetailPage({

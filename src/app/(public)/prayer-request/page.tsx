@@ -1,41 +1,36 @@
 import { HeartHandshake, Lock, Mail, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PageHero } from "@/components/PageHero";
 import { PrayerRequestForm } from "@/components/pastoral/PrayerRequestForm";
-import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Prayer Request",
   description:
     "Submit a confidential prayer request to the Parish Pastorate and Prayer Warriors leadership at RCCG Mount Zion Parish, Gbagada, Lagos.",
-};
+  path: "/prayer-request",
+});
 
 export default function PrayerRequestPage() {
   return (
     <div>
-      <section className="border-b border-[#c59b27]/30 bg-[#0b1d3a] py-14 text-white sm:py-20">
-        <div className="mx-auto max-w-7xl space-y-4 px-4 sm:px-6">
-          <Badge
-            tone="gold"
-            icon={<Lock className="size-3.5" />}
-            className="border-[#f3e4b2]/45 bg-[#16325c] text-[#f3e4b2]"
-          >
-            Confidential Pastoral Care &bull; NDPR Protected
-          </Badge>
-          <h1
-            style={{ fontSize: "var(--text-h1)" }}
-            className="font-display font-bold tracking-tight text-white"
-          >
-            Submit a Confidential Prayer Request
-          </h1>
-          <p className="prose-devotional text-base leading-relaxed text-white/90 sm:text-lg">
+      <PageHero
+        badge={<>Confidential Pastoral Care &bull; NDPR Protected</>}
+        badgeIcon={<Lock className="size-3.5" />}
+        title="Submit a Confidential Prayer Request"
+        subtitle={
+          <>
             &ldquo;Do not be anxious about anything, but in every situation, by
             prayer and petition, with thanksgiving, present your requests to
             God.&rdquo; &mdash; Philippians 4:6&ndash;7
-          </p>
-        </div>
-      </section>
+          </>
+        }
+        imageSrc="/images/hero-prayer.webp"
+        imageAlt="Intercessory prayer and quiet devotion at RCCG Mount Zion Parish"
+        hideImageOnMobile
+      />
 
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
