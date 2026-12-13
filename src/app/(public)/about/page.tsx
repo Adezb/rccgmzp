@@ -31,37 +31,37 @@ const HIGHER_VALUES = [
     letter: "H",
     word: "Holiness",
     summary:
-      "Pursuing consecrated living in word, conduct, and worship before God and our community.",
+      "Living consecrated, set-apart lives for God with Jesus Christ as our foundation.",
   },
   {
     letter: "I",
-    word: "Integrity",
+    word: "Intentionality",
     summary:
-      "Upholding transparency, faithfulness, and upright character in stewardship and relationships.",
+      "Living purposefully—being deliberate in prayer, kingdom service, and our daily walk with God.",
   },
   {
     letter: "G",
-    word: "Godliness",
+    word: "God-Fearing & Self-Discipline",
     summary:
-      "Cultivating daily devotion to prayer, scripture, and Christlike compassion.",
+      "Honoring God with deep reverence and exercising personal discipline to walk in obedience to Him.",
   },
   {
     letter: "H",
-    word: "Humility",
+    word: "Humility & Respectability",
     summary:
-      "Serving one another selflessly in love, honoring Christ above personal ambition.",
+      "Serving with a humble heart, treating everyone with respect, and carrying ourselves with godly character.",
   },
   {
     letter: "E",
-    word: "Excellence",
+    word: "Encouragement & Excellence",
     summary:
-      "Offering our very best in ministry, hospitality, worship, and parish administration.",
+      "Lifting one another up in love and offering God our very best in worship and service.",
   },
   {
     letter: "R",
-    word: "Respect",
+    word: "Resourcefulness",
     summary:
-      "Valuing every person created in God's image with warmth, dignity, and grace.",
+      "Wisely stewarding the gifts, talents, and resources God has entrusted to us for His glory.",
   },
 ] as const;
 
@@ -168,20 +168,20 @@ export default async function AboutPage() {
             headingId="values-heading"
             eyebrow="Our Culture"
             title="H.I.G.H.E.R. Core Values"
-            subtitle="Six foundational pillars guiding our worship, leadership, and daily fellowship."
+            subtitle="At RCCG Mount Zion Parish, we choose to live H.I.G.H.E.R.—raising godly people for impact to the glory of God."
           />
 
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {HIGHER_VALUES.map((item) => (
-              <Card key={item.word} className="space-y-3">
-                <div className="flex items-center gap-3">
+              <Card key={item.word} className="flex h-full flex-col gap-3">
+                <div className="flex items-start gap-3">
                   <span
                     aria-hidden="true"
-                    className="inline-flex size-10 items-center justify-center rounded-xl bg-[#0b1d3a] font-display text-2xl font-bold text-[#f3e4b2]"
+                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0b1d3a] font-display text-2xl font-bold text-[#f3e4b2]"
                   >
                     {item.letter}
                   </span>
-                  <h3 className="font-display text-2xl font-bold text-[#0b1d3a]">
+                  <h3 className="min-w-0 pt-1 font-display text-2xl leading-tight font-bold text-[#0b1d3a]">
                     {item.word}
                   </h3>
                 </div>
