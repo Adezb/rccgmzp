@@ -33,7 +33,7 @@ export function BankAccountCard({
 }: BankAccountCardProps) {
   return (
     <Card
-      className={`flex flex-col justify-between space-y-6 ${
+      className={`flex h-full flex-col justify-between space-y-6 transition-shadow duration-300 hover:shadow-md ${
         featured ? "border-[#9a7209]/50 ring-1 ring-[#c59b27]/25" : ""
       }`}
     >

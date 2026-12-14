@@ -195,32 +195,6 @@ dialog::backdrop {
   display: flex;
 }
 
-/* Native Scroll-Snap Carousel */
-.mzp-carousel-track {
-  display: flex;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  touch-action: manipulation;
-}
-
-.mzp-carousel-track::-webkit-scrollbar {
-  display: none;
-}
-
-.mzp-carousel-slide {
-  flex: 0 0 100%;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .mzp-carousel-track {
-    scroll-behavior: smooth;
-  }
-}
-
 @media (forced-colors: active) {
   :where(a:any-link, button, input, select, textarea):focus-visible {
     outline: 3px solid Highlight;

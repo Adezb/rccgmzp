@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Copy, XCircle } from "lucide-react";
+import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/ui/ToastRegion";
 
@@ -94,13 +95,15 @@ export function CopyButton({
 
   return (
     <span className="relative inline-flex items-center gap-2">
-      <button
+      <m.button
         type="button"
         onClick={handleCopy}
         aria-label={accessibleName}
         data-copied={statusState === "copied" ? "" : undefined}
         data-failed={statusState === "failed" ? "" : undefined}
-        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-[#0b1d3a]/25 bg-white px-4 py-2 text-sm font-semibold text-[#0b1d3a] transition-colors hover:bg-[#f2eee6] ${className}`.trim()}
+        whileTap={{ scale: 0.96 }}
+        transition={{ type: "spring", stiffness: 500, damping: 28 }}
+        className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#0b1d3a]/25 bg-white px-4 py-2 text-sm font-semibold text-[#0b1d3a] transition-colors hover:bg-[#f2eee6] ${className}`.trim()}
       >
         {statusState === "copied" ? (
           <Check aria-hidden="true" className="size-4 text-[#9a7209]" />
@@ -110,7 +113,7 @@ export function CopyButton({
           <Copy aria-hidden="true" className="size-4 text-[#16325c]" />
         )}
         <span>{label}</span>
-      </button>
+      </m.button>
 
       <span
         role="status"

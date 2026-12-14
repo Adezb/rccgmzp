@@ -2,6 +2,8 @@ import { Heart, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { PageHero } from "@/components/PageHero";
 import { BankAccountCard } from "@/components/give/BankAccountCard";
+import { Reveal3D } from "@/components/motion/Reveal3D";
+import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { buildPageMetadata } from "@/lib/metadata";
@@ -35,35 +37,55 @@ export default function GivePage() {
 
       <section
         aria-label="Official Parish Bank Accounts"
-        className="mx-auto max-w-7xl space-y-10 px-4 py-14 sm:px-6 sm:py-18"
+        className="mx-auto max-w-7xl space-y-10 overflow-x-clip px-4 py-14 sm:px-6 sm:py-18"
       >
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <BankAccountCard
-            badgeText="General Worship Giving"
-            purpose="Offering, Tithe & Thanksgiving"
-            bankName="Ecobank"
-            accountName="RCCG MOUNT ZION PARISH"
-            accountNumber="4432026642"
-            narrationHint="Example: Tithe / Offering / First Fruit / Thanksgiving"
-            logoSrc="/images/bank-ecobank.webp"
-            logoAlt="Ecobank logo"
-            logoWidth={1530}
-            logoHeight={452}
-          />
+          <Reveal3D className="h-full" delay={0}>
+            <TiltCard3D
+              className="h-full"
+              maxTilt={2.5}
+              liftY={-4}
+              glare
+              tapFeedback={false}
+            >
+              <BankAccountCard
+                badgeText="General Worship Giving"
+                purpose="Offering, Tithe & Thanksgiving"
+                bankName="Ecobank"
+                accountName="RCCG MOUNT ZION PARISH"
+                accountNumber="4432026642"
+                narrationHint="Example: Tithe / Offering / First Fruit / Thanksgiving"
+                logoSrc="/images/bank-ecobank.webp"
+                logoAlt="Ecobank logo"
+                logoWidth={1530}
+                logoHeight={452}
+              />
+            </TiltCard3D>
+          </Reveal3D>
 
-          <BankAccountCard
-            featured
-            badgeText="Sanctuary Building Fund"
-            purpose="Support Zion Basilica Project"
-            bankName="Jubilee-Life Mortgage Bank Plc"
-            accountName="RCCG MOUNT ZION PARISH"
-            accountNumber="0001279272"
-            narrationHint="Example: Zion Basilica Building Project"
-            logoSrc="/images/bank-jubilee-life.webp"
-            logoAlt="Jubilee-Life Mortgage Bank Plc logo"
-            logoWidth={1530}
-            logoHeight={452}
-          />
+          <Reveal3D className="h-full" delay={0.1}>
+            <TiltCard3D
+              className="h-full"
+              maxTilt={2.5}
+              liftY={-4}
+              glare
+              tapFeedback={false}
+            >
+              <BankAccountCard
+                featured
+                badgeText="Sanctuary Building Fund"
+                purpose="Support Zion Basilica Project"
+                bankName="Jubilee-Life Mortgage Bank Plc"
+                accountName="RCCG MOUNT ZION PARISH"
+                accountNumber="0001279272"
+                narrationHint="Example: Zion Basilica Building Project"
+                logoSrc="/images/bank-jubilee-life.webp"
+                logoAlt="Jubilee-Life Mortgage Bank Plc logo"
+                logoWidth={1530}
+                logoHeight={452}
+              />
+            </TiltCard3D>
+          </Reveal3D>
         </div>
 
         <Card tinted className="flex flex-col justify-between gap-6 md:flex-row md:items-center">

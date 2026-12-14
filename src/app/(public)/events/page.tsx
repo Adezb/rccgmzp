@@ -1,8 +1,10 @@
 import { CalendarDays, MapPin, Search, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
+import { EventsViewTabs } from "@/components/events/EventsViewTabs";
+import { Reveal3D } from "@/components/motion/Reveal3D";
+import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -80,33 +82,13 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
         imageAlt="Worshippers gathered for a special parish programme at RCCG Mount Zion Parish"
       />
 
-      <section className="mx-auto max-w-7xl space-y-8 px-4 py-12 sm:px-6 sm:py-16">
+      <section className="mx-auto max-w-7xl space-y-8 overflow-x-clip px-4 py-12 sm:px-6 sm:py-16">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <nav aria-label="Event timeframe" className="flex flex-wrap gap-2">
-            <Link
-              href={buildViewHref("upcoming")}
-              aria-current={view === "upcoming" ? "page" : undefined}
-              className={`inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
-                view === "upcoming"
-                  ? "border-[#0b1d3a] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
-                  : "border-[#0b1d3a]/25 bg-white text-[#0b1d3a] hover:bg-[#f2eee6]"
-              }`}
-            >
-              Upcoming Events
-            </Link>
-
-            <Link
-              href={buildViewHref("past")}
-              aria-current={view === "past" ? "page" : undefined}
-              className={`inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
-                view === "past"
-                  ? "border-[#0b1d3a] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
-                  : "border-[#0b1d3a]/25 bg-white text-[#0b1d3a] hover:bg-[#f2eee6]"
-              }`}
-            >
-              Past Events
-            </Link>
-          </nav>
+          <EventsViewTabs
+            view={view}
+            upcomingHref={buildViewHref("upcoming")}
+            pastHref={buildViewHref("past")}
+          />
 
           <search className="flex-1 md:max-w-lg">
             <form
@@ -183,79 +165,96 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
           </Card>
         ) : (
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {events.map((event) => (
-              <Card
+            {events.map((event, index) => (
+              <Reveal3D
                 key={event.id}
-                className="flex flex-col justify-between overflow-hidden p-0"
+                className="h-full"
+                delay={(index % 3) * 0.06}
               >
-                <div>
-                  {event.flyer_image_url ? (
-                    <Image
-                      src={event.flyer_image_url}
-                      alt={`Flyer for ${event.title}`}
-                      width={800}
-                      height={600}
-                      loading="lazy"
-                      unoptimized
-                      className="aspect-[4/3] w-full object-cover"
-                    />
-                  ) : null}
-
-                  <div className="space-y-3 p-5">
-                    <div className="flex flex-wrap gap-1.5">
-                      {event.is_featured ? (
-                        <Badge tone="gold" icon={<Sparkles className="size-3" />}>
-                          Featured
-                        </Badge>
+                <TiltCard3D className="h-full" maxTilt={3.5} liftY={-5}>
+                  <Card
+                    padded={false}
+                    className="group flex h-full flex-col justify-between overflow-hidden transition-shadow duration-300 hover:shadow-md"
+                  >
+                    <div>
+                      {event.flyer_image_url ? (
+                        <div className="overflow-hidden border-b border-[#0b1d3a]/10 bg-[radial-gradient(circle_at_center,#f8f5ee_0%,#eae4d7_100%)] p-3">
+                          <div className="relative aspect-[5/4] w-full">
+                            <Image
+                              src={event.flyer_image_url}
+                              alt={`Flyer for ${event.title}`}
+                              fill
+                              sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                              loading="lazy"
+                              unoptimized
+                              className="object-contain drop-shadow-xs transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
+                            />
+                          </div>
+                        </div>
                       ) : null}
-                      <Badge tone={view === "past" ? "neutral" : "navy"}>
-                        {view === "past" ? "Past Programme" : "Upcoming"}
-                      </Badge>
-                    </div>
 
-                    <h2 className="font-display text-2xl font-bold text-[#0b1d3a]">
-                      {event.title}
-                    </h2>
-
-                    {event.theme ? (
-                      <p className="rounded-lg border border-[#c59b27]/35 bg-[#f3e4b2]/35 px-3 py-1.5 text-xs font-bold text-[#5c4302]">
-                        Theme: {event.theme}
-                      </p>
-                    ) : null}
-
-                    <div className="space-y-1.5 text-xs text-[#475569]">
-                      <p className="flex items-start gap-2">
-                        <CalendarDays
-                          aria-hidden="true"
-                          className="mt-0.5 size-4 shrink-0 text-[#9a7209]"
-                        />
-                        <span>
-                          <strong className="text-[#0b1d3a]">Starts:</strong>{" "}
-                          {formatLagosEventDateTime(event.start_at)}
-                          {event.end_at ? (
-                            <>
-                              <br />
-                              <strong className="text-[#0b1d3a]">Ends:</strong>{" "}
-                              {formatLagosEventDateTime(event.end_at)}
-                            </>
+                      <div className="space-y-3 p-5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {event.is_featured ? (
+                            <Badge
+                              tone="gold"
+                              icon={<Sparkles className="size-3" />}
+                            >
+                              Featured
+                            </Badge>
                           ) : null}
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <MapPin
-                          aria-hidden="true"
-                          className="mt-0.5 size-4 shrink-0 text-[#9a7209]"
-                        />
-                        <span>{event.location}</span>
-                      </p>
-                    </div>
+                          <Badge tone={view === "past" ? "neutral" : "navy"}>
+                            {view === "past" ? "Past Programme" : "Upcoming"}
+                          </Badge>
+                        </div>
 
-                    <p className="text-sm leading-relaxed text-[#475569] whitespace-pre-line">
-                      {event.description}
-                    </p>
-                  </div>
-                </div>
-              </Card>
+                        <h2 className="font-display text-2xl font-bold text-[#0b1d3a]">
+                          {event.title}
+                        </h2>
+
+                        {event.theme ? (
+                          <p className="rounded-lg border border-[#c59b27]/35 bg-[#f3e4b2]/35 px-3 py-1.5 text-xs font-bold text-[#5c4302]">
+                            Theme: {event.theme}
+                          </p>
+                        ) : null}
+
+                        <div className="space-y-1.5 text-xs text-[#475569]">
+                          <p className="flex items-start gap-2">
+                            <CalendarDays
+                              aria-hidden="true"
+                              className="mt-0.5 size-4 shrink-0 text-[#9a7209]"
+                            />
+                            <span>
+                              <strong className="text-[#0b1d3a]">Starts:</strong>{" "}
+                              {formatLagosEventDateTime(event.start_at)}
+                              {event.end_at ? (
+                                <>
+                                  <br />
+                                  <strong className="text-[#0b1d3a]">
+                                    Ends:
+                                  </strong>{" "}
+                                  {formatLagosEventDateTime(event.end_at)}
+                                </>
+                              ) : null}
+                            </span>
+                          </p>
+                          <p className="flex items-start gap-2">
+                            <MapPin
+                              aria-hidden="true"
+                              className="mt-0.5 size-4 shrink-0 text-[#9a7209]"
+                            />
+                            <span>{event.location}</span>
+                          </p>
+                        </div>
+
+                        <p className="text-sm leading-relaxed whitespace-pre-line text-[#475569]">
+                          {event.description}
+                        </p>
+                      </div>
+                    </div>
+                  </Card>
+                </TiltCard3D>
+              </Reveal3D>
             ))}
           </div>
         )}

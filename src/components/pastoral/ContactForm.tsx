@@ -6,7 +6,7 @@ import {
   submitContactMessageAction,
   type ContactActionState,
 } from "@/app/(public)/contact/actions";
-import { Button } from "@/components/ui/Button";
+import { TapSubmitButton } from "@/components/motion/TapButton";
 import { useToast } from "@/components/ui/ToastRegion";
 
 const INITIAL_STATE: ContactActionState = {
@@ -266,7 +266,7 @@ export function ContactForm() {
         </span>
       </div>
 
-      <Button
+      <TapSubmitButton
         type="submit"
         variant="primary"
         size="lg"
@@ -275,7 +275,7 @@ export function ContactForm() {
       >
         <Send className="size-4" aria-hidden="true" />
         <span>{isPending ? "Sending Message..." : "Send Message"}</span>
-      </Button>
+      </TapSubmitButton>
 
       <div aria-live="polite" role="status" className="min-h-1">
         {state.status === "success" && state.message ? (

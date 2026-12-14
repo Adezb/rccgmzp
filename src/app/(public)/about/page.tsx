@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { PageHero } from "@/components/PageHero";
 import { GalleryLightbox } from "@/components/about/GalleryLightbox";
+import { Reveal3D } from "@/components/motion/Reveal3D";
+import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
@@ -117,7 +119,7 @@ export default async function AboutPage() {
       {/* Vision & Mission */}
       <section
         aria-labelledby="vision-heading"
-        className="mx-auto max-w-7xl space-y-8 px-4 py-14 sm:px-6 sm:py-18"
+        className="mx-auto max-w-7xl space-y-8 overflow-x-clip px-4 py-14 sm:px-6 sm:py-18"
       >
         <SectionHeader
           headingId="vision-heading"
@@ -127,41 +129,52 @@ export default async function AboutPage() {
         />
 
         <div className="grid gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-5" tinted>
-            <h3 className="font-display text-2xl font-bold text-[#0b1d3a]">
-              Our Parish Heritage
-            </h3>
-            <p className="mt-3 text-sm leading-relaxed text-[#475569]">
-              Serving families across Ifako, Gbagada, and Lagos Mainland, RCCG
-              Mount Zion Parish fosters strong biblical discipleship, fervent
-              midweek prayer, youth empowerment, and compassionate community
-              outreach—while looking ahead in faith to the completion of the
-              Zion Basilica sanctuary.
-            </p>
-          </Card>
+          <Reveal3D className="h-full lg:col-span-5" delay={0}>
+            <Card className="h-full" tinted>
+              <h3 className="font-display text-2xl font-bold text-[#0b1d3a]">
+                Our Parish Heritage
+              </h3>
+              <p className="mt-3 text-sm leading-relaxed text-[#475569]">
+                Serving families across Ifako, Gbagada, and Lagos Mainland, RCCG
+                Mount Zion Parish fosters strong biblical discipleship, fervent
+                midweek prayer, youth empowerment, and compassionate community
+                outreach—while looking ahead in faith to the completion of the
+                Zion Basilica sanctuary.
+              </p>
+            </Card>
+          </Reveal3D>
 
-          <Card className="lg:col-span-7">
-            <h3 className="font-display text-2xl font-bold text-[#0b1d3a]">
-              Our Sixfold Mandate
-            </h3>
-            <ol className="mt-4 space-y-3 text-sm leading-relaxed text-[#0b1d3a]">
-              {RCCG_VISION_MISSION_POINTS.map((point, index) => (
-                <li key={point} className="flex items-start gap-3">
-                  <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0b1d3a] text-xs font-bold text-[#f3e4b2]">
-                    {index + 1}
-                  </span>
-                  <span className="text-[#475569]">{point}</span>
-                </li>
-              ))}
-            </ol>
-          </Card>
+          <Reveal3D className="h-full lg:col-span-7" delay={0.08}>
+            <Card className="h-full">
+              <h3 className="font-display text-2xl font-bold text-[#0b1d3a]">
+                Our Sixfold Mandate
+              </h3>
+              <ol className="mt-4 space-y-3 text-sm leading-relaxed text-[#0b1d3a]">
+                {RCCG_VISION_MISSION_POINTS.map((point, index) => (
+                  <Reveal3D
+                    as="li"
+                    key={point}
+                    delay={0.04 * index}
+                    y={10}
+                    rotateX={2}
+                    className="flex items-start gap-3"
+                  >
+                    <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0b1d3a] text-xs font-bold text-[#f3e4b2]">
+                      {index + 1}
+                    </span>
+                    <span className="text-[#475569]">{point}</span>
+                  </Reveal3D>
+                ))}
+              </ol>
+            </Card>
+          </Reveal3D>
         </div>
       </section>
 
       {/* H.I.G.H.E.R. Core Values */}
       <section
         aria-labelledby="values-heading"
-        className="border-y border-[#0b1d3a]/10 bg-[#f2eee6]/65 py-14 sm:py-18"
+        className="overflow-x-clip border-y border-[#0b1d3a]/10 bg-[#f2eee6]/65 py-14 sm:py-18"
       >
         <div className="mx-auto max-w-7xl space-y-8 px-4 sm:px-6">
           <SectionHeader
@@ -172,23 +185,34 @@ export default async function AboutPage() {
           />
 
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {HIGHER_VALUES.map((item) => (
-              <Card key={item.word} className="flex h-full flex-col gap-3">
-                <div className="flex items-start gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0b1d3a] font-display text-2xl font-bold text-[#f3e4b2]"
+            {HIGHER_VALUES.map((item, index) => (
+              <Reveal3D
+                key={item.word}
+                className="h-full"
+                delay={index * 0.06}
+              >
+                <TiltCard3D className="h-full" maxTilt={5} liftY={-6}>
+                  <Card
+                    preserve3d
+                    className="group flex h-full flex-col gap-3 transition-[border-color,box-shadow] duration-300 hover:border-[#c59b27]/70 hover:shadow-md"
                   >
-                    {item.letter}
-                  </span>
-                  <h3 className="min-w-0 pt-1 font-display text-2xl leading-tight font-bold text-[#0b1d3a]">
-                    {item.word}
-                  </h3>
-                </div>
-                <p className="text-sm leading-relaxed text-[#475569]">
-                  {item.summary}
-                </p>
-              </Card>
+                    <div className="flex items-start gap-3 transform-3d">
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0b1d3a] font-display text-2xl font-bold text-[#f3e4b2] shadow-sm transition-shadow duration-300 [transform:translateZ(24px)] group-hover:ring-2 group-hover:ring-[#c59b27]/70 group-hover:shadow-[0_0_20px_rgba(197,155,39,0.28)]"
+                      >
+                        {item.letter}
+                      </span>
+                      <h3 className="min-w-0 pt-1 font-display text-2xl leading-tight font-bold text-[#0b1d3a]">
+                        {item.word}
+                      </h3>
+                    </div>
+                    <p className="text-sm leading-relaxed text-[#475569]">
+                      {item.summary}
+                    </p>
+                  </Card>
+                </TiltCard3D>
+              </Reveal3D>
             ))}
           </div>
         </div>
@@ -197,7 +221,7 @@ export default async function AboutPage() {
       {/* Photo Gallery */}
       <section
         aria-labelledby="gallery-heading"
-        className="mx-auto max-w-7xl space-y-8 px-4 py-14 sm:px-6 sm:py-18"
+        className="mx-auto max-w-7xl space-y-8 overflow-x-clip px-4 py-14 sm:px-6 sm:py-18"
       >
         <SectionHeader
           headingId="gallery-heading"

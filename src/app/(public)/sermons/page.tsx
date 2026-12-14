@@ -10,6 +10,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
+import { Reveal3D } from "@/components/motion/Reveal3D";
+import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -97,7 +99,7 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
         imageAlt="Open Bible and sermon teaching at RCCG Mount Zion Parish"
       />
 
-      <section className="mx-auto max-w-7xl space-y-8 px-4 py-12 sm:px-6 sm:py-16">
+      <section className="mx-auto max-w-7xl space-y-8 overflow-x-clip px-4 py-12 sm:px-6 sm:py-16">
         <search>
           <form
             method="GET"
@@ -161,72 +163,88 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
         ) : (
           <>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {sermons.map((sermon) => (
-                <Card
+              {sermons.map((sermon, index) => (
+                <Reveal3D
                   key={sermon.id}
-                  padded={false}
-                  className="flex flex-col justify-between overflow-hidden"
+                  className="h-full"
+                  delay={(index % 3) * 0.06}
                 >
-                  <div>
-                    <div className="relative aspect-video overflow-hidden">
-                      <Image
-                        src={
-                          sermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE
-                        }
-                        alt={`Cover artwork for ${sermon.title}`}
-                        fill
-                        sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
-                        loading="lazy"
-                        unoptimized={Boolean(sermon.cover_image_url)}
-                        className="object-cover"
-                      />
-                    </div>
+                  <TiltCard3D className="h-full" maxTilt={3.5} liftY={-5}>
+                    <Card
+                      padded={false}
+                      className="group flex h-full flex-col justify-between overflow-hidden transition-shadow duration-300 hover:shadow-md"
+                    >
+                      <div>
+                        <div className="relative aspect-video overflow-hidden">
+                          <Image
+                            src={
+                              sermon.cover_image_url ??
+                              DEFAULT_SERMON_COVER_IMAGE
+                            }
+                            alt={`Cover artwork for ${sermon.title}`}
+                            fill
+                            sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                            loading="lazy"
+                            unoptimized={Boolean(sermon.cover_image_url)}
+                            className="object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.04]"
+                          />
+                        </div>
 
-                    <div className="space-y-3 p-5">
-                      <div className="flex flex-wrap gap-1.5">
-                        <Badge tone="gold">{sermon.scripture_reference}</Badge>
-                        {sermon.youtube_url ? (
-                          <Badge tone="navy" icon={<Video className="size-3" />}>
-                            Video
-                          </Badge>
-                        ) : null}
-                        {sermon.audio_mp3_url ? (
-                          <Badge
-                            tone="crimson"
-                            icon={<Headphones className="size-3" />}
-                          >
-                            MP3
-                          </Badge>
-                        ) : null}
+                        <div className="space-y-3 p-5">
+                          <div className="flex flex-wrap gap-1.5">
+                            <Badge tone="gold">
+                              {sermon.scripture_reference}
+                            </Badge>
+                            {sermon.youtube_url ? (
+                              <Badge
+                                tone="navy"
+                                icon={<Video className="size-3" />}
+                              >
+                                Video
+                              </Badge>
+                            ) : null}
+                            {sermon.audio_mp3_url ? (
+                              <Badge
+                                tone="crimson"
+                                icon={<Headphones className="size-3" />}
+                              >
+                                MP3
+                              </Badge>
+                            ) : null}
+                          </div>
+
+                          <h2 className="font-display text-2xl font-bold text-[#0b1d3a]">
+                            {sermon.title}
+                          </h2>
+
+                          <p className="text-xs font-semibold text-[#16325c]">
+                            {sermon.preacher} ·{" "}
+                            <span className="font-normal text-[#475569]">
+                              {formatSermonDate(sermon.sermon_date)}
+                            </span>
+                          </p>
+
+                          <p className="line-clamp-3 text-sm leading-relaxed text-[#475569]">
+                            {sermon.devotional_text}
+                          </p>
+                        </div>
                       </div>
 
-                      <h2 className="font-display text-2xl font-bold text-[#0b1d3a]">
-                        {sermon.title}
-                      </h2>
-
-                      <p className="text-xs font-semibold text-[#16325c]">
-                        {sermon.preacher} ·{" "}
-                        <span className="font-normal text-[#475569]">
-                          {formatSermonDate(sermon.sermon_date)}
-                        </span>
-                      </p>
-
-                      <p className="line-clamp-3 text-sm leading-relaxed text-[#475569]">
-                        {sermon.devotional_text}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="border-t border-[#0b1d3a]/10 px-5 py-4">
-                    <Link
-                      href={`/sermons/${sermon.slug}`}
-                      className="inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-[#16325c] underline decoration-[#9a7209]/60 underline-offset-4 hover:text-[#0b1d3a]"
-                    >
-                      <span>Read sermon: {sermon.title}</span>
-                      <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-                    </Link>
-                  </div>
-                </Card>
+                      <div className="border-t border-[#0b1d3a]/10 px-5 py-4">
+                        <Link
+                          href={`/sermons/${sermon.slug}`}
+                          className="inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-[#16325c] underline decoration-[#9a7209]/60 underline-offset-4 hover:text-[#0b1d3a]"
+                        >
+                          <span>Read sermon: {sermon.title}</span>
+                          <ArrowRight
+                            aria-hidden="true"
+                            className="size-4 shrink-0"
+                          />
+                        </Link>
+                      </div>
+                    </Card>
+                  </TiltCard3D>
+                </Reveal3D>
               ))}
             </div>
 

@@ -2,6 +2,8 @@ import { HeartHandshake, MessageSquareQuote, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
+import { Reveal3D } from "@/components/motion/Reveal3D";
+import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { ShareTestimonyButton } from "@/components/testimonies/ShareTestimonyButton";
 import { TestimonyForm } from "@/components/testimonies/TestimonyForm";
 import { Badge } from "@/components/ui/Badge";
@@ -73,7 +75,7 @@ export default async function TestimoniesPage({
         actions={<ShareTestimonyButton />}
       />
 
-      <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
+      <section className="mx-auto max-w-7xl overflow-x-clip px-4 py-12 sm:px-6 sm:py-16">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
           <div className="space-y-8 lg:col-span-7">
             <SectionHeader
@@ -134,32 +136,38 @@ export default async function TestimoniesPage({
               </Card>
             ) : (
               <div className="space-y-5">
-                {visibleTestimonies.map((item) => (
-                  <article key={item.id}>
-                    <Card className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Badge tone="gold">{item.category}</Badge>
-                        <time
-                          dateTime={item.created_at}
-                          className="text-xs font-medium text-[#475569]"
-                        >
-                          {formatLagosTestimonyDate(item.created_at)}
-                        </time>
-                      </div>
+                {visibleTestimonies.map((item, index) => (
+                  <Reveal3D
+                    key={item.id}
+                    as="article"
+                    delay={Math.min(index, 4) * 0.06}
+                  >
+                    <TiltCard3D maxTilt={2.5} liftY={-4}>
+                      <Card className="space-y-4 transition-shadow duration-300 hover:shadow-md">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Badge tone="gold">{item.category}</Badge>
+                          <time
+                            dateTime={item.created_at}
+                            className="text-xs font-medium text-[#475569]"
+                          >
+                            {formatLagosTestimonyDate(item.created_at)}
+                          </time>
+                        </div>
 
-                      <h3 className="font-display text-2xl font-bold leading-snug text-[#0b1d3a]">
-                        {item.title}
-                      </h3>
+                        <h3 className="font-display text-2xl font-bold leading-snug text-[#0b1d3a]">
+                          {item.title}
+                        </h3>
 
-                      <p className="prose-devotional whitespace-pre-line text-sm leading-relaxed text-[#16325c] sm:text-base">
-                        {item.body}
-                      </p>
+                        <p className="prose-devotional whitespace-pre-line text-sm leading-relaxed text-[#16325c] sm:text-base">
+                          {item.body}
+                        </p>
 
-                      <footer className="border-t border-[#0b1d3a]/10 pt-3 text-sm font-semibold text-[#0b1d3a]">
-                        &mdash; {item.display_name}
-                      </footer>
-                    </Card>
-                  </article>
+                        <footer className="border-t border-[#0b1d3a]/10 pt-3 text-sm font-semibold text-[#0b1d3a]">
+                          &mdash; {item.display_name}
+                        </footer>
+                      </Card>
+                    </TiltCard3D>
+                  </Reveal3D>
                 ))}
               </div>
             )}

@@ -61,13 +61,13 @@ test.describe("Core public journeys, accessibility & UI regression checks", () =
 
     await page.locator('button[aria-label="Next slide"]:visible').click();
     await page.waitForFunction(() => {
-      const track = document.querySelector(".mzp-carousel-track");
-      const img = document.querySelector(
-        'article[aria-label="2 of 2"] figure img'
-      );
+      const slide2 = document.querySelector('article[aria-label="2 of 2"]');
+      const slide1 = document.querySelector('article[aria-label="1 of 2"]');
+      const img = slide2?.querySelector("figure img");
       return (
-        track !== null &&
-        track.scrollLeft > 100 &&
+        slide2 !== null &&
+        slide1 === null &&
+        getComputedStyle(slide2).opacity === "1" &&
         img instanceof HTMLImageElement &&
         img.complete &&
         img.naturalWidth > 0
@@ -79,8 +79,17 @@ test.describe("Core public journeys, accessibility & UI regression checks", () =
 
     await page.locator('button[aria-label="Previous slide"]:visible').click();
     await page.waitForFunction(() => {
-      const track = document.querySelector(".mzp-carousel-track");
-      return track !== null && track.scrollLeft < 10;
+      const slide1 = document.querySelector('article[aria-label="1 of 2"]');
+      const slide2 = document.querySelector('article[aria-label="2 of 2"]');
+      const img = slide1?.querySelector("figure img");
+      return (
+        slide1 !== null &&
+        slide2 === null &&
+        getComputedStyle(slide1).opacity === "1" &&
+        img instanceof HTMLImageElement &&
+        img.complete &&
+        img.naturalWidth > 0
+      );
     });
     await expect(
       page.locator('button[aria-label^="Go to slide 1"]')

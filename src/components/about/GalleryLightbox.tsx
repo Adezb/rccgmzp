@@ -3,6 +3,8 @@
 import { ChevronLeft, ChevronRight, ImageIcon } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
+import { Reveal3D } from "@/components/motion/Reveal3D";
+import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -72,36 +74,43 @@ export function GalleryLightbox({ items }: GalleryLightboxProps) {
     <>
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((item, index) => (
-          <button
+          <Reveal3D
             key={item.id}
-            type="button"
-            onClick={() => setSelectedIndex(index)}
-            aria-label={`View photo: ${item.title}`}
-            className="group overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-white text-start shadow-xs transition hover:border-[#9a7209]/60"
+            className="h-full"
+            delay={(index % 3) * 0.07}
           >
-            <div className="overflow-hidden bg-[#0b1d3a]/5">
-              <Image
-                src={item.image_url}
-                alt={item.title}
-                width={800}
-                height={600}
-                loading="lazy"
-                unoptimized
-                className="aspect-[4/3] w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-              />
-            </div>
-            <div className="space-y-1.5 p-4">
-              <Badge tone="gold">{item.category}</Badge>
-              <p className="font-display text-xl font-bold text-[#0b1d3a]">
-                {item.title}
-              </p>
-              {item.caption ? (
-                <p className="line-clamp-2 text-xs text-[#475569]">
-                  {item.caption}
-                </p>
-              ) : null}
-            </div>
-          </button>
+            <TiltCard3D className="h-full" maxTilt={4} liftY={-5}>
+              <button
+                type="button"
+                onClick={() => setSelectedIndex(index)}
+                aria-label={`View photo: ${item.title}`}
+                className="group flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-white text-start shadow-xs transition-[border-color,box-shadow] duration-300 hover:border-[#9a7209]/60 hover:shadow-md"
+              >
+                <div className="w-full overflow-hidden bg-[#0b1d3a]/5">
+                  <Image
+                    src={item.image_url}
+                    alt={item.title}
+                    width={800}
+                    height={600}
+                    loading="lazy"
+                    unoptimized
+                    className="aspect-[4/3] w-full object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.04]"
+                  />
+                </div>
+                <div className="space-y-1.5 p-4">
+                  <Badge tone="gold">{item.category}</Badge>
+                  <p className="font-display text-xl font-bold text-[#0b1d3a]">
+                    {item.title}
+                  </p>
+                  {item.caption ? (
+                    <p className="line-clamp-2 text-xs text-[#475569]">
+                      {item.caption}
+                    </p>
+                  ) : null}
+                </div>
+              </button>
+            </TiltCard3D>
+          </Reveal3D>
         ))}
       </div>
 

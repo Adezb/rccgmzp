@@ -6,7 +6,7 @@ import {
   submitPrayerRequestAction,
   type PrayerActionState,
 } from "@/app/(public)/prayer-request/actions";
-import { Button } from "@/components/ui/Button";
+import { TapSubmitButton } from "@/components/motion/TapButton";
 import { useToast } from "@/components/ui/ToastRegion";
 
 const INITIAL_STATE: PrayerActionState = {
@@ -256,7 +256,7 @@ export function PrayerRequestForm() {
         </span>
       </div>
 
-      <Button
+      <TapSubmitButton
         type="submit"
         variant="primary"
         size="lg"
@@ -267,7 +267,7 @@ export function PrayerRequestForm() {
         <span>
           {isPending ? "Sending Confidential Request..." : "Submit Prayer Request"}
         </span>
-      </Button>
+      </TapSubmitButton>
 
       <div aria-live="polite" role="status" className="min-h-1">
         {state.status === "success" && state.message ? (

@@ -1,5 +1,7 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
+import { Reveal3D } from "@/components/motion/Reveal3D";
+import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { Badge } from "@/components/ui/Badge";
 
 export interface PageHeroProps {
@@ -26,7 +28,7 @@ export function PageHero({
   children,
 }: PageHeroProps) {
   return (
-    <section className="relative border-b border-[#c59b27]/30 bg-[#0b1d3a] py-12 text-white sm:py-16 lg:py-20">
+    <section className="relative z-20 border-b border-[#c59b27]/30 bg-[#0b1d3a] py-12 text-white sm:py-16 lg:py-20">
       {/* Keep ambient gradient clipping isolated so anchored popovers inside actions never clip */}
       <div
         aria-hidden="true"
@@ -35,7 +37,7 @@ export function PageHero({
 
       <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
         <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
-          <div className="space-y-4 sm:space-y-5 lg:col-span-7">
+          <div className="relative z-30 space-y-4 sm:space-y-5 lg:col-span-7">
             {badge ? (
               <Badge
                 tone="gold"
@@ -70,20 +72,26 @@ export function PageHero({
 
           <div
             className={
-              hideImageOnMobile ? "hidden lg:col-span-5 lg:block" : "lg:col-span-5"
+              hideImageOnMobile
+                ? "relative z-10 hidden lg:col-span-5 lg:block"
+                : "relative z-10 lg:col-span-5"
             }
           >
-            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-white/15 bg-white/5 shadow-2xl">
-              <Image
-                src={imageSrc}
-                alt={imageAlt}
-                fill
-                priority={!hideImageOnMobile}
-                fetchPriority={hideImageOnMobile ? undefined : "high"}
-                sizes="(max-width: 1024px) 100vw, 42vw"
-                className="object-cover"
-              />
-            </div>
+            <Reveal3D aboveFold y={10} rotateX={2.5} duration={0.42}>
+              <TiltCard3D maxTilt={3} liftY={-4} tapFeedback={false}>
+                <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-white/15 bg-white/5 shadow-2xl">
+                  <Image
+                    src={imageSrc}
+                    alt={imageAlt}
+                    fill
+                    priority={!hideImageOnMobile}
+                    fetchPriority={hideImageOnMobile ? undefined : "high"}
+                    sizes="(max-width: 1024px) 100vw, 42vw"
+                    className="object-cover"
+                  />
+                </div>
+              </TiltCard3D>
+            </Reveal3D>
           </div>
         </div>
       </div>

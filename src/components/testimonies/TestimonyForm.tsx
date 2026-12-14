@@ -6,7 +6,7 @@ import {
   submitTestimonyAction,
   type TestimonyActionState,
 } from "@/app/(public)/testimonies/actions";
-import { Button } from "@/components/ui/Button";
+import { TapSubmitButton } from "@/components/motion/TapButton";
 import { useToast } from "@/components/ui/ToastRegion";
 import { TESTIMONY_CATEGORIES } from "@/lib/validators/testimony";
 
@@ -398,7 +398,7 @@ export function TestimonyForm() {
         </span>
       </div>
 
-      <Button
+      <TapSubmitButton
         type="submit"
         variant="primary"
         size="lg"
@@ -409,7 +409,7 @@ export function TestimonyForm() {
         <span>
           {isPending ? "Submitting Testimony..." : "Submit Testimony"}
         </span>
-      </Button>
+      </TapSubmitButton>
 
       <div aria-live="polite" role="status" className="min-h-1">
         {state.status === "success" && state.message ? (
