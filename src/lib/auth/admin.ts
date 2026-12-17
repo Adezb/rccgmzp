@@ -1,6 +1,7 @@
 import "server-only";
 
 import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
 import { getSupabasePublicEnv } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { AdminProfile } from "@/types/database";
@@ -62,4 +63,60 @@ export async function requireActiveAdmin(): Promise<AdminProfile> {
     redirect("/admin/login");
   }
   return admin;
+}
+
+export type AdminApiAuthResult =
+  | {
+      admin: AdminProfile;
+      supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+    }
+  | {
+      response: NextResponse;
+    };
+
+/**
+ * Enforces active admin authentication for /api/admin/* route handlers, returning JSON 401/403/503.
+ */
+export async function requireActiveAdminApi(): Promise<AdminApiAuthResult> {
+  if (!getSupabasePublicEnv()) {
+    return {
+      response: NextResponse.json(
+        { error: "Supabase environment variables are not configured." },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return {
+      response: NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("admin_profiles")
+    .select("*")
+    .eq("id", user.id)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (profileError || !profile) {
+    return {
+      response: NextResponse.json(
+        { error: "Active admin access required." },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
+  }
+
+  return { admin: profile, supabase };
 }

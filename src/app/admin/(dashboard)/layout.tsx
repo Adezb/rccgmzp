@@ -5,6 +5,8 @@ import { requireActiveAdmin } from "@/lib/auth/admin";
 const ADMIN_LINKS = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/sermons", label: "Sermons" },
+  { href: "/admin/hymns", label: "Hymns" },
+  { href: "/admin/presenter", label: "Live Presenter" },
   { href: "/admin/events", label: "Events" },
   { href: "/admin/gallery", label: "Gallery" },
   { href: "/admin/testimonies", label: "Testimonies" },

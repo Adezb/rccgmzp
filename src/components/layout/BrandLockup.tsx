@@ -7,11 +7,11 @@ interface BrandLockupProps {
 
 const VARIANT_STYLES = {
   header: {
-    container: "gap-2.5 sm:gap-3",
-    crest: "h-11 w-11 sm:h-12 sm:w-12",
-    mountain: "h-4 w-auto -mb-0.5 sm:h-[18px]",
-    title: "text-base sm:text-lg lg:text-[19px]",
-    subtitle: "text-[9.5px] sm:text-[10.5px] tracking-[0.14em]",
+    container: "gap-2 sm:gap-2.5 xl:gap-3",
+    crest: "h-11 w-11 lg:h-10 lg:w-10 xl:h-12 xl:w-12",
+    mountain: "h-3.5 w-auto -mb-0.5 xl:h-[18px]",
+    title: "text-base sm:text-lg lg:text-[17px] xl:text-[19px]",
+    subtitle: "text-[9px] sm:text-[9.5px] xl:text-[10.5px] tracking-[0.12em] xl:tracking-[0.14em]",
   },
   drawer: {
     container: "gap-2",

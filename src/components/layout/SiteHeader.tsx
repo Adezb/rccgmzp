@@ -6,16 +6,21 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandLockup } from "@/components/layout/BrandLockup";
 
-const NAV_ITEMS = [
+const NAV_ITEMS: ReadonlyArray<{
+  href: string;
+  label: string;
+  desktopLabel?: string;
+}> = [
   { href: "/", label: "Home" },
   { href: "/about", label: "About" },
   { href: "/departments", label: "Departments" },
   { href: "/sermons", label: "Sermons" },
+  { href: "/hymns", label: "Hymns" },
   { href: "/events", label: "Events" },
   { href: "/testimonies", label: "Testimonies" },
-  { href: "/prayer-request", label: "Prayer Request" },
+  { href: "/prayer-request", label: "Prayer Request", desktopLabel: "Prayer" },
   { href: "/contact", label: "Contact" },
-] as const;
+];
 
 function isActivePath(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
@@ -235,6 +240,7 @@ export function SiteHeader() {
                   <li key={item.href}>
                     <Link
                       href={item.href}
+                      aria-label={item.desktopLabel ? item.label : undefined}
                       aria-current={active ? "page" : undefined}
                       className={`inline-flex min-h-10 items-center whitespace-nowrap rounded-md px-1.5 py-2 text-xs transition-colors xl:px-2.5 xl:text-sm ${
                         active
@@ -242,7 +248,7 @@ export function SiteHeader() {
                           : "font-medium text-white/90 hover:bg-white/10 hover:text-white"
                       }`}
                     >
-                      {item.label}
+                      {item.desktopLabel ?? item.label}
                     </Link>
                   </li>
                 );

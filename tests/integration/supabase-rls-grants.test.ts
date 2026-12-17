@@ -231,4 +231,109 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
     expect(adminRpc.error?.code).toBe("42501");
     expect(rateLimitRpc.error?.code).toBe("42501");
   });
+
+  it("enforces public read-only on published hymns and singleton live_projection_state, blocking anon writes with 42501", async () => {
+    const { data: existingHighRows, error: highQueryError } = await adminClient
+      .from("hymns")
+      .select("hymn_number")
+      .gte("hymn_number", 9000);
+    expect(highQueryError).toBeNull();
+
+    const usedNumbers = new Set(
+      (existingHighRows ?? []).map((row) => row.hymn_number)
+    );
+    const availableNumbers: number[] = [];
+    for (
+      let candidate = 9999;
+      candidate >= 9000 && availableNumbers.length < 3;
+      candidate -= 1
+    ) {
+      if (!usedNumbers.has(candidate)) {
+        availableNumbers.push(candidate);
+      }
+    }
+    if (availableNumbers.length < 3) {
+      throw new Error(
+        "Could not allocate 3 unused hymn_number slots between 9000 and 9999 for RLS test."
+      );
+    }
+
+    const [pubHymnNumber, draftHymnNumber, blockedHymnNumber] =
+      availableNumbers as [number, number, number];
+
+    const { data: seededRows, error: seedError } = await adminClient
+      .from("hymns")
+      .insert([
+        {
+          hymn_number: pubHymnNumber,
+          title_en: `${E2E_PREFIX} Published Hymn`,
+          stanzas_en: [{ number: 1, lines: ["Great is Thy faithfulness"] }],
+          title_yo: "Olóòótọ́ ni Ọ́",
+          stanzas_yo: [{ number: 1, lines: ["Olóòótọ́ ni Ọ́, Ọlọ́run"] }],
+          is_published: true,
+        },
+        {
+          hymn_number: draftHymnNumber,
+          title_en: `${E2E_PREFIX} Draft Hymn Hidden`,
+          stanzas_en: [{ number: 1, lines: ["Draft line"] }],
+          is_published: false,
+        },
+      ])
+      .select("id");
+
+    const insertedIds = (seededRows ?? []).map((row) => row.id);
+
+    try {
+      expect(seedError).toBeNull();
+      expect(insertedIds).toHaveLength(2);
+
+      const [
+        anonPubRead,
+        anonDraftRead,
+        anonProjRead,
+        anonHymnInsert,
+        anonProjUpdate,
+      ] = await Promise.all([
+        anonClient
+          .from("hymns")
+          .select("hymn_number, title_en, title_yo")
+          .eq("hymn_number", pubHymnNumber)
+          .maybeSingle(),
+        anonClient
+          .from("hymns")
+          .select("hymn_number")
+          .eq("hymn_number", draftHymnNumber)
+          .maybeSingle(),
+        anonClient
+          .from("live_projection_state")
+          .select("id, mode, revision")
+          .eq("id", 1)
+          .maybeSingle(),
+        anonClient.from("hymns").insert({
+          hymn_number: blockedHymnNumber,
+          title_en: `${E2E_PREFIX} Blocked Anon Hymn`,
+          stanzas_en: [{ number: 1, lines: ["Blocked"] }],
+        }),
+        anonClient
+          .from("live_projection_state")
+          .update({ mode: "blank" })
+          .eq("id", 1),
+      ]);
+
+      expect(anonPubRead.error).toBeNull();
+      expect(anonPubRead.data?.hymn_number).toBe(pubHymnNumber);
+      expect(anonDraftRead.error).toBeNull();
+      expect(anonDraftRead.data).toBeNull();
+
+      expect(anonProjRead.error).toBeNull();
+      expect(anonProjRead.data?.id).toBe(1);
+
+      expect(anonHymnInsert.error?.code).toBe("42501");
+      expect(anonProjUpdate.error?.code).toBe("42501");
+    } finally {
+      if (insertedIds.length > 0) {
+        await adminClient.from("hymns").delete().in("id", insertedIds);
+      }
+    }
+  });
 });

@@ -180,6 +180,131 @@ export type Database = {
           },
         ];
       };
+      hymns: {
+        Row: {
+          author: string | null;
+          category: string | null;
+          chorus_en: Json | null;
+          chorus_yo: Json | null;
+          created_at: string;
+          created_by: string | null;
+          hymn_number: number;
+          id: string;
+          is_published: boolean;
+          stanzas_en: Json;
+          stanzas_yo: Json | null;
+          title_en: string;
+          title_yo: string | null;
+          tune: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          author?: string | null;
+          category?: string | null;
+          chorus_en?: Json | null;
+          chorus_yo?: Json | null;
+          created_at?: string;
+          created_by?: string | null;
+          hymn_number: number;
+          id?: string;
+          is_published?: boolean;
+          stanzas_en?: Json;
+          stanzas_yo?: Json | null;
+          title_en: string;
+          title_yo?: string | null;
+          tune?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          author?: string | null;
+          category?: string | null;
+          chorus_en?: Json | null;
+          chorus_yo?: Json | null;
+          created_at?: string;
+          created_by?: string | null;
+          hymn_number?: number;
+          id?: string;
+          is_published?: boolean;
+          stanzas_en?: Json;
+          stanzas_yo?: Json | null;
+          title_en?: string;
+          title_yo?: string | null;
+          tune?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "hymns_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "admin_profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      live_projection_state: {
+        Row: {
+          active_hymn_number: number | null;
+          custom_notice: Json | null;
+          font_scale: string;
+          id: number;
+          language: string;
+          mode: string;
+          qr_overlay: string;
+          queue: Json;
+          revision: number;
+          slide_type: string;
+          stanza_index: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          active_hymn_number?: number | null;
+          custom_notice?: Json | null;
+          font_scale?: string;
+          id?: number;
+          language?: string;
+          mode?: string;
+          qr_overlay?: string;
+          queue?: Json;
+          revision?: number;
+          slide_type?: string;
+          stanza_index?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          active_hymn_number?: number | null;
+          custom_notice?: Json | null;
+          font_scale?: string;
+          id?: number;
+          language?: string;
+          mode?: string;
+          qr_overlay?: string;
+          queue?: Json;
+          revision?: number;
+          slide_type?: string;
+          stanza_index?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "live_projection_state_active_hymn_number_fkey";
+            columns: ["active_hymn_number"];
+            isOneToOne: false;
+            referencedRelation: "hymns";
+            referencedColumns: ["hymn_number"];
+          },
+          {
+            foreignKeyName: "live_projection_state_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "admin_profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       prayer_requests: {
         Row: {
           created_at: string;
@@ -498,3 +623,53 @@ export type PublicTestimony =
   Database["public"]["Functions"]["get_public_testimonies"]["Returns"][number];
 export type PrayerRequest = Tables<"prayer_requests">;
 export type ContactMessage = Tables<"contact_messages">;
+export type HymnRow = Tables<"hymns">;
+export type LiveProjectionStateRow = Tables<"live_projection_state">;
+
+export interface HymnStanza {
+  number: number;
+  lines: string[];
+}
+
+export interface HymnPublicRecord {
+  id: string;
+  hymn_number: number;
+  category: string | null;
+  author: string | null;
+  tune: string | null;
+  title_en: string;
+  stanzas_en: HymnStanza[];
+  chorus_en: string[] | null;
+  title_yo: string | null;
+  stanzas_yo: HymnStanza[] | null;
+  chorus_yo: string[] | null;
+  is_published: boolean;
+  updated_at: string;
+}
+
+export type ProjectionMode = "fullscreen" | "lower_third" | "logo" | "blank";
+export type ProjectionLanguage = "en" | "yo";
+export type SlideType = "title" | "stanza" | "chorus" | "notice";
+export type QrOverlayType = "none" | "hymns" | "give" | "testimonies";
+export type FontScale = "normal" | "large" | "xlarge";
+
+export interface CustomNotice {
+  heading: string;
+  body: string;
+  reference?: string | null;
+}
+
+export interface LiveProjectionSnapshot {
+  id: number;
+  mode: ProjectionMode;
+  active_hymn_number: number | null;
+  language: ProjectionLanguage;
+  slide_type: SlideType;
+  stanza_index: number;
+  custom_notice: CustomNotice | null;
+  qr_overlay: QrOverlayType;
+  font_scale: FontScale;
+  queue: number[];
+  revision: number;
+  updated_at: string;
+}

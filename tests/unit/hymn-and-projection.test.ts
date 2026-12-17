@@ -1,0 +1,922 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  mockCreateSupabasePublicClient,
+  mockRequireActiveAdminApi,
+} = vi.hoisted(() => ({
+  mockCreateSupabasePublicClient: vi.fn(),
+  mockRequireActiveAdminApi: vi.fn(),
+}));
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+}));
+
+vi.mock("@/lib/supabase/public", () => ({
+  createSupabasePublicClient: mockCreateSupabasePublicClient,
+}));
+
+vi.mock("@/lib/auth/admin", () => ({
+  requireActiveAdminApi: mockRequireActiveAdminApi,
+}));
+
+import { GET as getHymnsCatalog } from "@/app/api/hymns/catalog/route";
+import { GET as getHymnsVersion } from "@/app/api/hymns/version/route";
+import { POST as postBulkHymnImport } from "@/app/api/admin/hymns/import/route";
+import { PATCH as patchPresenterState } from "@/app/api/admin/presenter/state/route";
+import {
+  getCachedHymnsVersion,
+  getCachedPublishedHymns,
+  HymnsCatalogUnavailableError,
+} from "@/lib/hymns/queries";
+import {
+  buildHymnSearchBlob,
+  buildWhatsAppShareUrl,
+  matchesHymnSearch,
+  normalizeSearchText,
+  normalizeYorubaDisplay,
+  parseStanzasText,
+} from "@/lib/hymns/text";
+import {
+  applyConflictedProjectionDiff,
+  computeBaseSlideRem,
+  getNextSlidePosition,
+  getPrevSlidePosition,
+  resolveHymnLanguageContent,
+  resolveQrOverlayTarget,
+} from "@/lib/projection/channel";
+import { validateBulkImportPayload } from "@/lib/validators/hymn";
+import type { HymnPublicRecord } from "@/types/database";
+
+describe("Yoruba diacritic search & display normalization", () => {
+  it("strips Yoruba under-dots and tonal marks cleanly for instant offline search", () => {
+    expect(normalizeSearchText("Ọlọ́run")).toBe("olorun");
+    expect(normalizeSearchText("Olúwa")).toBe("oluwa");
+    expect(normalizeSearchText("iṣẹ́")).toBe("ise");
+    expect(normalizeSearchText("Ǹjẹ́ Ḿbẹ")).toBe("nje mbe");
+  });
+
+  it("decomposes only syllabic nasals Ǹ/ǹ/Ḿ/ḿ for uniform Plus Jakarta Sans rendering while preserving Ẹ/Ọ/Ṣ", () => {
+    const normalized = normalizeYorubaDisplay("Ǹjẹ́ Ọlọ́run ḿbẹ níbẹ̀ ṣùgbọ́n");
+    expect(normalized).toContain("N\u0300jẹ́");
+    expect(normalized).toContain("Ọlọ́run");
+    expect(normalized).toContain("m\u0301bẹ");
+    expect(normalized).toContain("ṣùgbọ́n");
+    expect(normalized).not.toContain("\u01F8");
+    expect(normalized).not.toContain("\u1E3E");
+  });
+
+  it("formats WhatsApp share URLs with bilingual titles and canonical /hymns/[number] link", () => {
+    const url = buildWhatsAppShareUrl({
+      hymnNumber: 12,
+      titleEn: "Holy, Holy, Holy",
+      titleYo: "Mímọ́, Mímọ́, Mímọ́",
+      siteUrl: "https://rccgmzp.com",
+    });
+    const decoded = decodeURIComponent(url.replace("https://wa.me/?text=", ""));
+    expect(decoded).toContain("RCCG Hymn #12 — Holy, Holy, Holy (Mímọ́, Mímọ́, Mímọ́)");
+    expect(decoded).toContain("https://rccgmzp.com/hymns/12");
+  });
+
+  it("parses blank-line-separated stanzas sequentially", () => {
+    const stanzas = parseStanzasText("Line 1\nLine 2\n\nLine 3\nLine 4");
+    expect(stanzas).toEqual([
+      { number: 1, lines: ["Line 1", "Line 2"] },
+      { number: 2, lines: ["Line 3", "Line 4"] },
+    ]);
+  });
+
+  it("matches multi-word diacritic-insensitive Yoruba and hymn-number queries across title and lyrics", () => {
+    const enBlob = buildHymnSearchBlob(
+      "Great Is Thy Faithfulness",
+      [{ number: 1, lines: ["Morning by morning new mercies I see"] }],
+      null
+    );
+    const yoBlob = buildHymnSearchBlob(
+      "Olóòótọ́ Ni Ọ́ Ọlọ́run",
+      [{ number: 1, lines: ["Olóòótọ́ ni Ọ́, Ọlọ́run Baba wa", "Ǹjẹ́ àánú Rẹ kò lópin"] }],
+      null
+    );
+
+    expect(matchesHymnSearch("Olorun nje", 9901, enBlob, yoBlob)).toBe(true);
+    expect(matchesHymnSearch("#9901", 9901, enBlob, yoBlob)).toBe(true);
+    expect(matchesHymnSearch("faithfulness mercies", 9901, enBlob, yoBlob)).toBe(true);
+    expect(matchesHymnSearch("nonexistent word", 9901, enBlob, yoBlob)).toBe(false);
+  });
+});
+
+describe("Bulk JSON importer validation across 3 upsert modes", () => {
+  it("validates english_only, yoruba_only, and full_bilingual payloads and rejects duplicates", () => {
+    const english = validateBulkImportPayload({
+      mode: "english_only",
+      dryRun: true,
+      items: [
+        {
+          hymn_number: 1,
+          title_en: "Holy, Holy, Holy",
+          stanzas_en: [{ number: 1, lines: ["Line 1", "Line 2"] }],
+        },
+      ],
+    });
+    expect(english.success).toBe(true);
+
+    const yoruba = validateBulkImportPayload({
+      mode: "yoruba_only",
+      dryRun: false,
+      items: [
+        {
+          hymn_number: 1,
+          title_yo: "Mímọ́, Mímọ́, Mímọ́",
+          stanzas_yo: [{ number: 1, lines: ["Ìlà 1", "Ìlà 2"] }],
+        },
+      ],
+    });
+    expect(yoruba.success).toBe(true);
+
+    const duplicateBatch = validateBulkImportPayload({
+      mode: "english_only",
+      dryRun: true,
+      items: [
+        {
+          hymn_number: 5,
+          title_en: "First",
+          stanzas_en: [{ number: 1, lines: ["Line"] }],
+        },
+        {
+          hymn_number: 5,
+          title_en: "Duplicate",
+          stanzas_en: [{ number: 1, lines: ["Line"] }],
+        },
+      ],
+    });
+    expect(duplicateBatch.success).toBe(false);
+  });
+});
+
+describe("Projection slide deck navigation, language fallback & context-aware QR", () => {
+  const sampleHymn: HymnPublicRecord = {
+    id: "h-1",
+    hymn_number: 10,
+    category: "Praise",
+    author: null,
+    tune: null,
+    title_en: "To God Be the Glory",
+    stanzas_en: [
+      { number: 1, lines: ["To God be the glory"] },
+      { number: 2, lines: ["O perfect redemption"] },
+    ],
+    chorus_en: ["Praise the Lord, praise the Lord"],
+    title_yo: null,
+    stanzas_yo: null,
+    chorus_yo: null,
+    is_published: true,
+    updated_at: "2026-12-15T00:00:00Z",
+  };
+
+  it("interleaves chorus cleanly after each stanza without losing stanza index", () => {
+    const title = { slide_type: "title" as const, stanza_index: 0 };
+    const v1 = getNextSlidePosition(title, 2, true);
+    expect(v1).toEqual({ slide_type: "stanza", stanza_index: 0 });
+
+    const c1 = getNextSlidePosition(v1, 2, true);
+    expect(c1).toEqual({ slide_type: "chorus", stanza_index: 0 });
+
+    const v2 = getNextSlidePosition(c1, 2, true);
+    expect(v2).toEqual({ slide_type: "stanza", stanza_index: 1 });
+
+    expect(getPrevSlidePosition(v2, 2, true)).toEqual(c1);
+    expect(getPrevSlidePosition(c1, 2, true)).toEqual(v1);
+  });
+
+  it("falls back safely to English when Yoruba lyrics are missing", () => {
+    const resolved = resolveHymnLanguageContent(sampleHymn, "yo");
+    expect(resolved.effectiveLanguage).toBe("en");
+    expect(resolved.fallbackToEnglish).toBe(true);
+    expect(resolved.title).toBe("To God Be the Glory");
+  });
+
+  it("builds context-aware QR links for active hymns and hides QR in blank mode", () => {
+    expect(
+      resolveQrOverlayTarget({
+        qrOverlay: "hymns",
+        mode: "fullscreen",
+        activeHymnNumber: 42,
+        siteUrl: "https://rccgmzp.com",
+      })
+    ).toEqual({
+      url: "https://rccgmzp.com/hymns/42",
+      caption: "Scan for Hymn #42",
+    });
+
+    expect(
+      resolveQrOverlayTarget({
+        qrOverlay: "hymns",
+        mode: "logo",
+        activeHymnNumber: 42,
+        siteUrl: "https://rccgmzp.com",
+      })
+    ).toEqual({
+      url: "https://rccgmzp.com/hymns",
+      caption: "Scan for Offline Hymns",
+    });
+
+    expect(
+      resolveQrOverlayTarget({
+        qrOverlay: "give",
+        mode: "blank",
+        activeHymnNumber: 42,
+      })
+    ).toBeNull();
+  });
+
+  it("scales projection base typography safely by line count and font_scale", () => {
+    const shortNormal = computeBaseSlideRem(["Line 1", "Line 2"], "normal", "fullscreen");
+    const longNormal = computeBaseSlideRem(
+      Array.from({ length: 8 }, () => "A very long line of sanctuary hymn lyrics here"),
+      "normal",
+      "fullscreen"
+    );
+    const shortXl = computeBaseSlideRem(["Line 1", "Line 2"], "xlarge", "fullscreen");
+    expect(shortNormal).toBeGreaterThan(longNormal);
+    expect(shortXl).toBeGreaterThan(shortNormal);
+  });
+});
+
+describe("Hymns catalog & version unavailability propagation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("throws HymnsCatalogUnavailableError when public client is null and returns 503 with no-store", async () => {
+    mockCreateSupabasePublicClient.mockReturnValue(null);
+
+    await expect(getCachedPublishedHymns()).rejects.toBeInstanceOf(
+      HymnsCatalogUnavailableError
+    );
+    await expect(getCachedHymnsVersion()).rejects.toBeInstanceOf(
+      HymnsCatalogUnavailableError
+    );
+
+    const versionRes = await getHymnsVersion(
+      new Request("http://127.0.0.1/api/hymns/version")
+    );
+    expect(versionRes.status).toBe(503);
+    expect(versionRes.headers.get("cache-control")).toBe("no-store");
+
+    const catalogRes = await getHymnsCatalog(
+      new Request("http://127.0.0.1/api/hymns/catalog")
+    );
+    expect(catalogRes.status).toBe(503);
+    expect(catalogRes.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("throws HymnsCatalogUnavailableError on Supabase query failure and returns 503", async () => {
+    mockCreateSupabasePublicClient.mockReturnValue({
+      from: () => ({
+        select: (_cols: string, opts?: { head?: boolean }) => {
+          if (opts?.head) {
+            return {
+              eq: async () => ({
+                count: null,
+                error: { message: "connection refused" },
+              }),
+            };
+          }
+          return {
+            eq: () => ({
+              order: () => ({
+                limit: () => ({
+                  maybeSingle: async () => ({
+                    data: null,
+                    error: { message: "connection refused" },
+                  }),
+                  then: (resolve: (val: unknown) => void) =>
+                    resolve({
+                      data: null,
+                      count: null,
+                      error: { message: "connection refused" },
+                    }),
+                }),
+              }),
+            }),
+          };
+        },
+      }),
+    });
+
+    await expect(getCachedPublishedHymns()).rejects.toBeInstanceOf(
+      HymnsCatalogUnavailableError
+    );
+    await expect(getCachedHymnsVersion()).rejects.toBeInstanceOf(
+      HymnsCatalogUnavailableError
+    );
+
+    const catalogRes = await getHymnsCatalog(
+      new Request("http://127.0.0.1/api/hymns/catalog")
+    );
+    expect(catalogRes.status).toBe(503);
+    expect(catalogRes.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("paginates getCachedPublishedHymns() beyond 1,000 rows without truncation", async () => {
+    const gtCalls: number[] = [];
+    const totalRows = 1002;
+    const allMockRows = Array.from({ length: totalRows }, (_, index) => ({
+      id: `id-${index + 1}`,
+      hymn_number: index + 1,
+      category: "Praise",
+      author: null,
+      tune: null,
+      title_en: `Hymn ${index + 1}`,
+      stanzas_en: [{ number: 1, lines: ["Line 1"] }],
+      chorus_en: null,
+      title_yo: null,
+      stanzas_yo: null,
+      chorus_yo: null,
+      is_published: true,
+      created_by: null,
+      created_at: "2026-12-17T00:00:00.000Z",
+      updated_at: "2026-12-17T00:00:00.000Z",
+    }));
+
+    mockCreateSupabasePublicClient.mockReturnValue({
+      from: () => ({
+        select: () => {
+          let afterHymnNumber = 0;
+          const builder = {
+            eq: () => builder,
+            gt: (_col: string, val: number) => {
+              gtCalls.push(val);
+              afterHymnNumber = val;
+              return builder;
+            },
+            order: () => builder,
+            limit: async (limitCount: number) => {
+              const page = allMockRows
+                .filter((row) => row.hymn_number > afterHymnNumber)
+                .slice(0, limitCount);
+              return {
+                data: page,
+                count: totalRows,
+                error: null,
+              };
+            },
+          };
+          return builder;
+        },
+      }),
+    });
+
+    const hymns = await getCachedPublishedHymns();
+    expect(hymns).toHaveLength(1002);
+    expect(hymns[0]?.hymn_number).toBe(1);
+    expect(hymns[1001]?.hymn_number).toBe(1002);
+    expect(gtCalls).toEqual([1000]);
+  });
+
+  it("retries catalog snapshot on version drift, returns 304 on matching ETag, and 503 if unstable", async () => {
+    const sampleDbRow = {
+      id: "h-1",
+      hymn_number: 1,
+      category: "Praise",
+      author: null,
+      tune: null,
+      title_en: "Holy",
+      stanzas_en: [{ number: 1, lines: ["Line"] }],
+      chorus_en: null,
+      title_yo: null,
+      stanzas_yo: null,
+      chorus_yo: null,
+      is_published: true,
+      created_by: null,
+      created_at: "2026-12-17T00:00:00.000Z",
+      updated_at: "2026-12-17T00:00:05.000Z",
+    };
+
+    const versionSequence = [
+      { count: 1, updatedAt: "2026-12-17T00:00:01.000Z" },
+      { count: 1, updatedAt: "2026-12-17T00:00:05.000Z" },
+      { count: 1, updatedAt: "2026-12-17T00:00:05.000Z" },
+      { count: 1, updatedAt: "2026-12-17T00:00:05.000Z" },
+    ];
+    let headCallIdx = 0;
+    let latestCallIdx = 0;
+
+    mockCreateSupabasePublicClient.mockReturnValue({
+      from: () => ({
+        select: (_cols: string, opts?: { head?: boolean; count?: string }) => {
+          if (opts?.head) {
+            const idx = headCallIdx++;
+            return {
+              eq: async () => ({
+                count: versionSequence[idx]?.count ?? 1,
+                error: null,
+              }),
+            };
+          }
+          const builder = {
+            eq: () => builder,
+            gt: () => builder,
+            order: () => builder,
+            limit: () => ({
+              maybeSingle: async () => {
+                const idx = latestCallIdx++;
+                return {
+                  data: {
+                    updated_at:
+                      versionSequence[idx]?.updatedAt ??
+                      "2026-12-17T00:00:05.000Z",
+                  },
+                  error: null,
+                };
+              },
+              then: (resolve: (val: unknown) => void) =>
+                resolve({ data: [sampleDbRow], count: 1, error: null }),
+            }),
+          };
+          return builder;
+        },
+      }),
+    });
+
+    const retriedRes = await getHymnsCatalog(
+      new Request("http://127.0.0.1/api/hymns/catalog")
+    );
+    expect(retriedRes.status).toBe(200);
+    expect(retriedRes.headers.get("etag")).toBe('W/"1:2026-12-17T00:00:05.000Z"');
+
+    const notModifiedRes = await getHymnsCatalog(
+      new Request("http://127.0.0.1/api/hymns/catalog", {
+        headers: { "if-none-match": 'W/"1:2026-12-17T00:00:05.000Z"' },
+      })
+    );
+    expect(notModifiedRes.status).toBe(304);
+
+    // Now simulate continuous version drift across all 3 attempts -> 503
+    let driftTick = 0;
+    mockCreateSupabasePublicClient.mockReturnValue({
+      from: () => ({
+        select: (_cols: string, opts?: { head?: boolean }) => {
+          if (opts?.head) {
+            return {
+              eq: async () => ({ count: 1, error: null }),
+            };
+          }
+          const builder = {
+            eq: () => builder,
+            gt: () => builder,
+            order: () => builder,
+            limit: () => ({
+              maybeSingle: async () => {
+                driftTick += 1;
+                return {
+                  data: {
+                    updated_at: `2026-12-17T00:00:0${driftTick}.000Z`,
+                  },
+                  error: null,
+                };
+              },
+              then: (resolve: (val: unknown) => void) =>
+                resolve({ data: [sampleDbRow], count: 1, error: null }),
+            }),
+          };
+          return builder;
+        },
+      }),
+    });
+
+    const unstableRes = await getHymnsCatalog(
+      new Request("http://127.0.0.1/api/hymns/catalog")
+    );
+    expect(unstableRes.status).toBe(503);
+    expect(unstableRes.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("Presenter state PATCH atomic revision guard", () => {
+  const baseRow = {
+    id: 1,
+    mode: "logo",
+    active_hymn_number: null,
+    language: "en",
+    slide_type: "title",
+    stanza_index: 0,
+    custom_notice: null,
+    qr_overlay: "none",
+    font_scale: "normal",
+    queue: [],
+    revision: 2,
+    updated_at: "2026-12-17T00:00:00.000Z",
+    updated_by: null,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("accepts an uncontested newer revision with an atomic revision predicate", async () => {
+    const eqCalls: Array<[string, unknown]> = [];
+    const updatedRow = { ...baseRow, mode: "fullscreen", revision: 3 };
+
+    mockRequireActiveAdminApi.mockResolvedValue({
+      admin: { id: "admin-1" },
+      supabase: {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: baseRow, error: null }),
+            }),
+          }),
+          update: () => {
+            const builder = {
+              eq: (col: string, val: unknown) => {
+                eqCalls.push([col, val]);
+                return builder;
+              },
+              select: () => ({
+                maybeSingle: async () => ({ data: updatedRow, error: null }),
+              }),
+            };
+            return builder;
+          },
+        }),
+      },
+    });
+
+    const response = await patchPresenterState(
+      new Request("http://127.0.0.1/api/admin/presenter/state", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "fullscreen",
+          active_hymn_number: null,
+          language: "en",
+          slide_type: "title",
+          stanza_index: 0,
+          custom_notice: null,
+          qr_overlay: "none",
+          font_scale: "normal",
+          queue: [],
+          revision: 3,
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(eqCalls).toEqual([
+      ["id", 1],
+      ["revision", 2],
+    ]);
+    const body = (await response.json()) as {
+      stale: boolean;
+      state: { revision: number; mode: string };
+    };
+    expect(body.stale).toBe(false);
+    expect(body.state.revision).toBe(3);
+    expect(body.state.mode).toBe("fullscreen");
+  });
+
+  it("returns stale: true and authoritative state when concurrent write changes revision before update", async () => {
+    let selectCallCount = 0;
+    const authoritativeRow = { ...baseRow, mode: "blank", revision: 4 };
+
+    mockRequireActiveAdminApi.mockResolvedValue({
+      admin: { id: "admin-1" },
+      supabase: {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => {
+                selectCallCount += 1;
+                return {
+                  data: selectCallCount === 1 ? baseRow : authoritativeRow,
+                  error: null,
+                };
+              },
+            }),
+          }),
+          update: () => {
+            const builder = {
+              eq: () => builder,
+              select: () => ({
+                maybeSingle: async () => ({ data: null, error: null }),
+              }),
+            };
+            return builder;
+          },
+        }),
+      },
+    });
+
+    const response = await patchPresenterState(
+      new Request("http://127.0.0.1/api/admin/presenter/state", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "fullscreen",
+          active_hymn_number: null,
+          language: "en",
+          slide_type: "title",
+          stanza_index: 0,
+          custom_notice: null,
+          qr_overlay: "none",
+          font_scale: "normal",
+          queue: [],
+          revision: 3,
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = (await response.json()) as {
+      stale: boolean;
+      state: { revision: number; mode: string };
+    };
+    expect(body.stale).toBe(true);
+    expect(body.state.revision).toBe(4);
+    expect(body.state.mode).toBe("blank");
+  });
+});
+
+describe("Bulk hymn import separate insert vs targeted update", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("separates new inserts from targeted partial updates in english_only and full_bilingual modes", async () => {
+    const inserts: Array<Record<string, unknown>> = [];
+    const updates: Array<{
+      hymnNumber: number;
+      payload: Record<string, unknown>;
+    }> = [];
+    const upserts: unknown[] = [];
+
+    mockRequireActiveAdminApi.mockResolvedValue({
+      admin: { id: "admin-1" },
+      supabase: {
+        from: () => ({
+          select: () => ({
+            in: async () => ({
+              data: [{ hymn_number: 1 }],
+              error: null,
+            }),
+          }),
+          insert: async (rows: Array<Record<string, unknown>>) => {
+            inserts.push(...rows);
+            return { error: null };
+          },
+          update: (payload: Record<string, unknown>) => ({
+            eq: async (_col: string, num: number) => {
+              updates.push({ hymnNumber: num, payload });
+              return { error: null };
+            },
+          }),
+          upsert: async (rows: unknown) => {
+            upserts.push(rows);
+            return { error: null };
+          },
+        }),
+      },
+    });
+
+    const englishRes = await postBulkHymnImport(
+      new Request("http://127.0.0.1/api/admin/hymns/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "english_only",
+          dryRun: false,
+          items: [
+            {
+              hymn_number: 1,
+              title_en: "Updated Existing Hymn",
+              stanzas_en: [{ number: 1, lines: ["Updated line"] }],
+            },
+            {
+              hymn_number: 2,
+              title_en: "Brand New Hymn",
+              stanzas_en: [{ number: 1, lines: ["New line"] }],
+            },
+          ],
+        }),
+      })
+    );
+
+    expect(englishRes.status).toBe(200);
+    expect(upserts).toHaveLength(0);
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]).toMatchObject({
+      hymn_number: 2,
+      title_en: "Brand New Hymn",
+      category: null,
+      author: null,
+      tune: null,
+      chorus_en: null,
+      is_published: true,
+      created_by: "admin-1",
+    });
+
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toEqual({
+      hymnNumber: 1,
+      payload: {
+        title_en: "Updated Existing Hymn",
+        stanzas_en: [{ number: 1, lines: ["Updated line"] }],
+      },
+    });
+    expect("created_by" in (updates[0]?.payload ?? {})).toBe(false);
+    expect("category" in (updates[0]?.payload ?? {})).toBe(false);
+    expect("is_published" in (updates[0]?.payload ?? {})).toBe(false);
+
+    inserts.length = 0;
+    updates.length = 0;
+
+    const bilingualRes = await postBulkHymnImport(
+      new Request("http://127.0.0.1/api/admin/hymns/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "full_bilingual",
+          dryRun: false,
+          items: [
+            {
+              hymn_number: 1,
+              title_en: "Bilingual Existing",
+              stanzas_en: [{ number: 1, lines: ["EN line"] }],
+              title_yo: "Orin Yorùbá",
+              stanzas_yo: [{ number: 1, lines: ["Ìlà Yorùbá"] }],
+            },
+            {
+              hymn_number: 3,
+              title_en: "Bilingual New",
+              stanzas_en: [{ number: 1, lines: ["EN new"] }],
+            },
+          ],
+        }),
+      })
+    );
+
+    expect(bilingualRes.status).toBe(200);
+    expect(upserts).toHaveLength(0);
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]).toMatchObject({
+      hymn_number: 3,
+      title_en: "Bilingual New",
+      title_yo: null,
+      stanzas_yo: null,
+      chorus_yo: null,
+      created_by: "admin-1",
+    });
+
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toEqual({
+      hymnNumber: 1,
+      payload: {
+        title_en: "Bilingual Existing",
+        stanzas_en: [{ number: 1, lines: ["EN line"] }],
+        title_yo: "Orin Yorùbá",
+        stanzas_yo: [{ number: 1, lines: ["Ìlà Yorùbá"] }],
+      },
+    });
+    expect("chorus_yo" in (updates[0]?.payload ?? {})).toBe(false);
+    expect("created_by" in (updates[0]?.payload ?? {})).toBe(false);
+  });
+});
+
+describe("Presenter equal-revision staleness & field-diff conflict resolution", () => {
+  const baseSnapshot = {
+    id: 1,
+    mode: "fullscreen" as const,
+    active_hymn_number: 10,
+    language: "en" as const,
+    slide_type: "stanza" as const,
+    stanza_index: 0,
+    custom_notice: null,
+    qr_overlay: "none" as const,
+    font_scale: "normal" as const,
+    queue: [10, 20],
+    revision: 2,
+    updated_at: "2026-12-17T00:00:00.000Z",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("treats revision equal to currentRevision as stale without updating DB", async () => {
+    let updateCalled = false;
+
+    mockRequireActiveAdminApi.mockResolvedValue({
+      admin: { id: "admin-1" },
+      supabase: {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { ...baseSnapshot, updated_by: null },
+                error: null,
+              }),
+            }),
+          }),
+          update: () => {
+            updateCalled = true;
+            return {
+              eq: () => ({
+                eq: () => ({
+                  select: () => ({
+                    maybeSingle: async () => ({ data: null, error: null }),
+                  }),
+                }),
+              }),
+            };
+          },
+        }),
+      },
+    });
+
+    const response = await patchPresenterState(
+      new Request("http://127.0.0.1/api/admin/presenter/state", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "logo",
+          active_hymn_number: 10,
+          language: "en",
+          slide_type: "stanza",
+          stanza_index: 0,
+          custom_notice: null,
+          qr_overlay: "none",
+          font_scale: "normal",
+          queue: [10, 20],
+          revision: 2,
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(updateCalled).toBe(false);
+    const body = (await response.json()) as {
+      stale: boolean;
+      state: { revision: number; mode: string };
+    };
+    expect(body.stale).toBe(true);
+    expect(body.state.revision).toBe(2);
+    expect(body.state.mode).toBe("fullscreen");
+  });
+
+  it("applies slide-group fields together and merges independent fields onto concurrent authoritative state", () => {
+    // Another operator changed active_hymn_number/language/slide_type/stanza_index and qr_overlay concurrently
+    const concurrentCurrent = {
+      ...baseSnapshot,
+      active_hymn_number: 42,
+      language: "yo" as const,
+      slide_type: "chorus" as const,
+      stanza_index: 2,
+      qr_overlay: "give" as const,
+      revision: 5,
+    };
+    // This operator only advanced stanza_index 0 -> 1 within hymn #10
+    const slidePending = {
+      ...baseSnapshot,
+      stanza_index: 1,
+      revision: 3,
+    };
+
+    const mergedSlide = applyConflictedProjectionDiff(
+      concurrentCurrent,
+      baseSnapshot,
+      slidePending
+    );
+
+    // Changing any slide-group field applies all four from pending while keeping independent concurrent qr_overlay
+    expect(mergedSlide.active_hymn_number).toBe(10);
+    expect(mergedSlide.language).toBe("en");
+    expect(mergedSlide.slide_type).toBe("stanza");
+    expect(mergedSlide.stanza_index).toBe(1);
+    expect(mergedSlide.qr_overlay).toBe("give");
+    expect(mergedSlide.mode).toBe("fullscreen");
+    expect(mergedSlide.queue).toEqual([10, 20]);
+
+    // Changing only an independent field (font_scale) preserves all four concurrent slide-group fields
+    const independentPending = {
+      ...baseSnapshot,
+      font_scale: "xlarge" as const,
+      revision: 3,
+    };
+
+    const mergedIndependent = applyConflictedProjectionDiff(
+      concurrentCurrent,
+      baseSnapshot,
+      independentPending
+    );
+
+    expect(mergedIndependent.font_scale).toBe("xlarge");
+    expect(mergedIndependent.active_hymn_number).toBe(42);
+    expect(mergedIndependent.language).toBe("yo");
+    expect(mergedIndependent.slide_type).toBe("chorus");
+    expect(mergedIndependent.stanza_index).toBe(2);
+    expect(mergedIndependent.qr_overlay).toBe("give");
+  });
+});

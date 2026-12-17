@@ -211,3 +211,11 @@ dialog::backdrop {
     border-block-end: 2px solid Highlight;
   }
 }
+
+/* OBS Browser Source transparent background mode for /project/live lower-third overlay */
+html:has([data-projection-transparent="true"]),
+html:has([data-projection-transparent="true"]) body {
+  background: transparent !important;
+  background-color: transparent !important;
+  overflow: hidden !important;
+}

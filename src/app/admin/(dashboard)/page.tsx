@@ -15,6 +15,9 @@ export default async function AdminDashboardPage() {
     pendingTestimoniesRes,
     newPrayerRes,
     newContactRes,
+    hymnsTotalRes,
+    hymnsBilingualRes,
+    projectionRes,
   ] = await Promise.all([
     supabase.from("sermons").select("id", { count: "exact", head: true }),
     supabase.from("events").select("id", { count: "exact", head: true }),
@@ -31,7 +34,21 @@ export default async function AdminDashboardPage() {
       .from("contact_messages")
       .select("id", { count: "exact", head: true })
       .eq("status", "new"),
+    supabase.from("hymns").select("id", { count: "exact", head: true }),
+    supabase
+      .from("hymns")
+      .select("id", { count: "exact", head: true })
+      .not("title_yo", "is", null),
+    supabase
+      .from("live_projection_state")
+      .select("mode, active_hymn_number")
+      .eq("id", 1)
+      .maybeSingle(),
   ]);
+
+  const projectionStatusLabel = projectionRes.data?.active_hymn_number
+    ? `Hymn #${projectionRes.data.active_hymn_number}`
+    : (projectionRes.data?.mode ?? "logo").toUpperCase();
 
   const cards = [
     {
@@ -39,6 +56,18 @@ export default async function AdminDashboardPage() {
       count: sermonsRes.count ?? 0,
       href: "/admin/sermons",
       note: "Publish text devotionals, video & MP3 sermons",
+    },
+    {
+      title: "Hymns",
+      count: hymnsTotalRes.count ?? 0,
+      href: "/admin/hymns",
+      note: `${hymnsBilingualRes.count ?? 0} bilingual EN+YO hymns synced offline`,
+    },
+    {
+      title: "Live Presenter",
+      count: projectionStatusLabel,
+      href: "/admin/presenter",
+      note: "Control OBS sanctuary screens, queues & QR overlays",
     },
     {
       title: "Events",

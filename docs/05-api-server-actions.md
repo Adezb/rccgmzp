@@ -11,6 +11,10 @@
 | `/give` | Static/RSC | Official Ecobank & Jubilee-Life Mortgage Bank Plc accounts + 1-click `CopyButton` |
 | `/sermons` | Dynamic RSC | Searchable/paginated published `sermons` (`<search>` GET params) |
 | `/sermons/[slug]` | Dynamic RSC | Single sermon view, optional YouTube iframe, optional `<audio preload="none">` + **Download MP3** (`?download=<slug>.mp3`) |
+| `/hymns` | Dynamic RSC + IndexedDB | Bilingual EN/YO offline-first hymnal search, NFD matching, local bookmarks, "Now Singing" banner |
+| `/hymns/[number]` | Dynamic RSC + IndexedDB | Distraction-free hymn reader (`EN/YO` toggle, `A-/A+` font scaler, WhatsApp share, offline fallback) |
+| `/offline` | Static/RSC | PWA offline fallback screen linking to cached `/hymns` & `/give` |
+| `/project/live` | Dynamic RSC + Realtime | Zero-chrome OBS Browser Source projection (`fullscreen`, transparent `lower_third`, `logo`, `blank`, corner QR) |
 | `/events` | Dynamic RSC | Upcoming / Past filter tabs (`Africa/Lagos`), search, optional program `theme`, flyers |
 | `/testimonies` | Dynamic RSC + Client Form | Public feed via `supabase.rpc('get_public_testimonies', ...)` + no-login testimony submission Server Action |
 | `/prayer-request` | Client Form + Server Action | Confidential prayer request submission + Resend notification (`prayer@rccgmzp.com`) |
@@ -22,11 +26,18 @@
 | `/admin/login` | Public (unauth) | Supabase SSR password sign-in |
 | `/admin` | `super_admin` / `editor` | Dashboard summary counts |
 | `/admin/sermons` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Sermons CRUD + optional cover/MP3 uploads |
+| `/admin/hymns` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Bilingual Hymns CRUD + 3-mode Bulk JSON Importer (`english_only`, `yoruba_only`, `full_bilingual`) |
+| `/admin/presenter` | `super_admin` / `editor` | Media Desk OBS Live Presenter console (Sunday Queue, Slide Deck Grid, Live Preview Mirror, hotkeys) |
 | `/admin/events` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Events CRUD (including `theme`) + flyer upload |
 | `/admin/gallery` | `super_admin` / `editor` | Gallery upload (`<= 400 KB` target WebP / `<= 512 KB` WebP or JPEG) & ordering |
 | `/admin/testimonies` | `super_admin` / `editor` | Moderation queue, client-side `@react-pdf/renderer` `pdf().toBlob()` A4 Pulpit PDF export (unread-all OR checkbox-selected), batch **"Mark Read in Service"** |
 | `/admin/inbox` | `super_admin` / `editor` | Confidential Prayer Requests & Contact Messages tabs |
 | `GET /api/health` | Public | Readiness check returning `{ status: "ok", timestamp, env }` |
+| `GET /api/hymns/version` | Public (Edge CDN) | Catalog version check (`count` + `maxUpdatedAt` + `ETag`, invalidated via `revalidateTag("hymns")`) |
+| `GET /api/hymns/catalog` | Public (Edge CDN) | Full published hymnal JSON for atomic IndexedDB reconciliation (`ETag` / `304`) |
+| `GET /api/projection/active` | Public (Edge CDN) | Lightweight active sanctuary hymn endpoint (`s-maxage=10`, zero congregation WebSockets) |
+| `POST /api/admin/hymns/import` | Authenticated (`requireActiveAdminApi`) | Dry-run preview & chunked commit endpoint for 3-mode bulk JSON imports |
+| `PATCH /api/admin/presenter/state` | Authenticated (`requireActiveAdminApi`) | Persists `live_projection_state` (`id = 1`) with monotonic `revision` guard |
 | `POST /api/admin/logout` | Authenticated | Signs out Supabase SSR session and sends `Clear-Site-Data: "cookies", "storage", "cache"` |
 
 > [!NOTE]

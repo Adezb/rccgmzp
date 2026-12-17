@@ -117,5 +117,9 @@ export async function cleanupE2EData(
       .from("gallery_items")
       .delete()
       .like("title", tagPattern),
+    adminClient
+      .from("hymns")
+      .delete()
+      .like("title_en", tagPattern),
   ]);
 }
