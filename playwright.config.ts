@@ -24,13 +24,13 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   use: {
-    baseURL: "http://127.0.0.1:3070",
+    baseURL: "http://localhost:3070",
     trace: "on-first-retry",
     ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   webServer: {
-    command: "node node_modules/next/dist/bin/next start -p 3070 -H 127.0.0.1",
-    url: "http://127.0.0.1:3070/api/health",
+    command: "node node_modules/next/dist/bin/next start -p 3070 -H localhost",
+    url: "http://localhost:3070/api/health",
     reuseExistingServer: false,
     stdout: "pipe",
     stderr: "pipe",

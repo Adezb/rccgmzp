@@ -6,18 +6,13 @@ import {
   PROJECTION_BROADCAST_EVENT,
   type ProjectionBroadcastPayload,
 } from "@/lib/projection/channel";
+import { mapProjectionRowToSnapshot } from "@/lib/projection/normalize";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type {
-  CustomNotice,
-  FontScale,
   HymnPublicRecord,
   HymnStanza,
   LiveProjectionSnapshot,
   LiveProjectionStateRow,
-  ProjectionLanguage,
-  ProjectionMode,
-  QrOverlayType,
-  SlideType,
 } from "@/types/database";
 
 interface LiveProjectionClientProps {
@@ -27,43 +22,6 @@ interface LiveProjectionClientProps {
   channelTopic?: string;
   accessDenied?: boolean;
   siteUrl: string;
-}
-
-function normalizeRowToSnapshot(
-  row: LiveProjectionStateRow
-): LiveProjectionSnapshot {
-  let notice: CustomNotice | null = null;
-  if (
-    row.custom_notice &&
-    typeof row.custom_notice === "object" &&
-    !Array.isArray(row.custom_notice)
-  ) {
-    const obj = row.custom_notice as Record<string, unknown>;
-    if (typeof obj.heading === "string" && typeof obj.body === "string") {
-      notice = {
-        heading: obj.heading,
-        body: obj.body,
-        reference: typeof obj.reference === "string" ? obj.reference : null,
-      };
-    }
-  }
-
-  return {
-    id: row.id,
-    mode: row.mode as ProjectionMode,
-    active_hymn_number: row.active_hymn_number,
-    language: row.language as ProjectionLanguage,
-    slide_type: row.slide_type as SlideType,
-    stanza_index: row.stanza_index,
-    custom_notice: notice,
-    qr_overlay: row.qr_overlay as QrOverlayType,
-    font_scale: row.font_scale as FontScale,
-    queue: Array.isArray(row.queue)
-      ? row.queue.filter((n): n is number => typeof n === "number")
-      : [],
-    revision: Number(row.revision) || 0,
-    updated_at: row.updated_at,
-  };
 }
 
 export function LiveProjectionClient({
@@ -212,7 +170,7 @@ export function LiveProjectionClient({
         (change) => {
           const row = change.new as LiveProjectionStateRow | undefined;
           if (!row) return;
-          const nextSnapshot = normalizeRowToSnapshot(row);
+          const nextSnapshot = mapProjectionRowToSnapshot(row);
 
           // Refinement 4: Ignore stale out-of-order DB updates
           if (nextSnapshot.revision < currentRevisionRef.current) {
@@ -234,7 +192,7 @@ export function LiveProjectionClient({
             .maybeSingle();
 
           if (data && mounted) {
-            const reconciled = normalizeRowToSnapshot(data);
+            const reconciled = mapProjectionRowToSnapshot(data);
             if (reconciled.revision > currentRevisionRef.current) {
               currentRevisionRef.current = reconciled.revision;
               await ensureHymnLoaded(reconciled.active_hymn_number);

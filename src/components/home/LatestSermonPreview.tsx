@@ -1,5 +1,5 @@
 import { ArrowRight, BookOpen, Headphones, Video } from "lucide-react";
-import Image from "next/image";
+import { OfflineAwareSermonCover } from "@/components/home/OfflineAwareSermonCover";
 import { Reveal3D } from "@/components/motion/Reveal3D";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { Badge } from "@/components/ui/Badge";
@@ -62,16 +62,13 @@ export async function LatestSermonPreview() {
             >
               <div className="grid items-stretch md:grid-cols-12">
                 <div className="relative aspect-video overflow-hidden md:col-span-5 md:aspect-auto md:min-h-[280px]">
-                  <Image
+                  <OfflineAwareSermonCover
                     src={
                       latestSermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE
                     }
                     alt={`Cover artwork for ${latestSermon.title}`}
-                    fill
-                    sizes="(max-width: 767px) 100vw, 42vw"
-                    loading="lazy"
                     unoptimized={Boolean(latestSermon.cover_image_url)}
-                    className="object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
+                    label={latestSermon.title}
                   />
                 </div>
 
@@ -138,13 +135,9 @@ export async function LatestSermonPreview() {
             >
               <div className="grid items-stretch md:grid-cols-12">
                 <div className="relative aspect-video overflow-hidden md:col-span-5 md:aspect-auto md:min-h-[280px]">
-                  <Image
+                  <OfflineAwareSermonCover
                     src={DEFAULT_SERMON_COVER_IMAGE}
                     alt="Open Bible and handwritten sermon study notes on a warm wooden desk"
-                    fill
-                    sizes="(max-width: 767px) 100vw, 42vw"
-                    loading="lazy"
-                    className="object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
                   />
                 </div>
 

@@ -125,6 +125,9 @@ erDiagram
         text slide_type
         int stanza_index
         jsonb custom_notice
+        jsonb custom_slides
+        text active_custom_slide_id
+        jsonb video_announcement
         text qr_overlay
         text font_scale
         jsonb queue
@@ -211,3 +214,4 @@ Every table uses **separate policies explicitly scoped `TO anon` and `TO authent
 | `event-flyers` | `true` | `524288` (512 KB) | `['image/webp', 'image/jpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
 | `gallery-media` | `true` | `524288` (512 KB) | `['image/webp', 'image/jpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
 | `sermon-audio` | `true` | `26214400` (25 MB) | `['audio/mpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
+| `projection-media` | `true` | `47185920` (45 MB; API enforces 5 MB on `slides/*`, 45 MB on `videos/*`) | `['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |

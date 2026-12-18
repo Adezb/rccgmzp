@@ -1,6 +1,7 @@
 import { DEFAULT_SITE_URL } from "@/lib/metadata";
 import type {
   CustomNotice,
+  CustomSlide,
   FontScale,
   HymnPublicRecord,
   HymnStanza,
@@ -9,6 +10,7 @@ import type {
   ProjectionMode,
   QrOverlayType,
   SlideType,
+  VideoAnnouncement,
 } from "@/types/database";
 
 export const PROJECTION_BROADCAST_EVENT = "projection_state";
@@ -75,7 +77,11 @@ export function getNextSlidePosition(
     return { slide_type: "title", stanza_index: 0 };
   }
 
-  if (current.slide_type === "notice") {
+  if (
+    current.slide_type === "notice" ||
+    current.slide_type === "custom" ||
+    current.slide_type === "video"
+  ) {
     return { slide_type: "title", stanza_index: 0 };
   }
 
@@ -110,7 +116,13 @@ export function getPrevSlidePosition(
   stanzaCount: number,
   hasChorus: boolean
 ): SlidePosition {
-  if (stanzaCount <= 0 || current.slide_type === "title" || current.slide_type === "notice") {
+  if (
+    stanzaCount <= 0 ||
+    current.slide_type === "title" ||
+    current.slide_type === "notice" ||
+    current.slide_type === "custom" ||
+    current.slide_type === "video"
+  ) {
     return { slide_type: "title", stanza_index: 0 };
   }
 
@@ -139,6 +151,7 @@ export function resolveQrOverlayTarget(options: {
   qrOverlay: QrOverlayType;
   mode: ProjectionMode;
   activeHymnNumber: number | null;
+  slideType?: SlideType;
   siteUrl?: string;
 }): { url: string; caption: string } | null {
   if (options.qrOverlay === "none" || options.mode === "blank") {
@@ -148,7 +161,13 @@ export function resolveQrOverlayTarget(options: {
   const baseUrl = (options.siteUrl ?? DEFAULT_SITE_URL).replace(/\/+$/, "");
 
   if (options.qrOverlay === "hymns") {
+    const isHymnSlide =
+      !options.slideType ||
+      options.slideType === "title" ||
+      options.slideType === "stanza" ||
+      options.slideType === "chorus";
     const hasActiveWorshipHymn =
+      isHymnSlide &&
       options.activeHymnNumber != null &&
       (options.mode === "fullscreen" || options.mode === "lower_third");
     if (hasActiveWorshipHymn) {
@@ -241,6 +260,56 @@ function isSameQueue(
   return true;
 }
 
+function isSameCustomSlides(
+  a: ReadonlyArray<CustomSlide> | undefined,
+  b: ReadonlyArray<CustomSlide> | undefined
+): boolean {
+  const listA = a ?? [];
+  const listB = b ?? [];
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i += 1) {
+    const sa = listA[i];
+    const sb = listB[i];
+    if (!sa || !sb) return false;
+    if (
+      sa.id !== sb.id ||
+      sa.kicker !== sb.kicker ||
+      sa.heading !== sb.heading ||
+      sa.body !== sb.body ||
+      sa.footer_badge !== sb.footer_badge ||
+      sa.chrome_style !== sb.chrome_style ||
+      sa.background_preset !== sb.background_preset ||
+      sa.background_image_url !== sb.background_image_url ||
+      sa.background_storage_path !== sb.background_storage_path ||
+      sa.scrim_opacity !== sb.scrim_opacity
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isSameVideoAnnouncement(
+  a: VideoAnnouncement | null | undefined,
+  b: VideoAnnouncement | null | undefined
+): boolean {
+  const va = a ?? null;
+  const vb = b ?? null;
+  if (va === vb) return true;
+  if (!va || !vb) return false;
+  return (
+    va.url === vb.url &&
+    va.storage_path === vb.storage_path &&
+    va.title === vb.title &&
+    va.size_bytes === vb.size_bytes &&
+    va.uploaded_at === vb.uploaded_at &&
+    va.playback_status === vb.playback_status &&
+    va.seek_time === vb.seek_time &&
+    va.command_seq === vb.command_seq &&
+    va.muted === vb.muted
+  );
+}
+
 /**
  * Re-applies only fields changed between base and pending onto the current
  * authoritative snapshot, preserving concurrent updates from other sessions.
@@ -254,13 +323,20 @@ export function applyConflictedProjectionDiff(
     ...current,
     queue: [...current.queue],
     custom_notice: current.custom_notice ? { ...current.custom_notice } : null,
+    custom_slides: (current.custom_slides ?? []).map((s) => ({ ...s })),
+    active_custom_slide_id: current.active_custom_slide_id ?? null,
+    video_announcement: current.video_announcement
+      ? { ...current.video_announcement }
+      : null,
   };
 
   const slideGroupChanged =
     pending.active_hymn_number !== base.active_hymn_number ||
     pending.slide_type !== base.slide_type ||
     pending.stanza_index !== base.stanza_index ||
-    pending.language !== base.language;
+    pending.language !== base.language ||
+    (pending.active_custom_slide_id ?? null) !==
+      (base.active_custom_slide_id ?? null);
 
   if (pending.mode !== base.mode) {
     next.mode = pending.mode;
@@ -270,10 +346,24 @@ export function applyConflictedProjectionDiff(
     next.slide_type = pending.slide_type;
     next.stanza_index = pending.stanza_index;
     next.language = pending.language;
+    next.active_custom_slide_id = pending.active_custom_slide_id ?? null;
   }
   if (!isSameCustomNotice(pending.custom_notice, base.custom_notice)) {
     next.custom_notice = pending.custom_notice
       ? { ...pending.custom_notice }
+      : null;
+  }
+  if (!isSameCustomSlides(pending.custom_slides, base.custom_slides)) {
+    next.custom_slides = (pending.custom_slides ?? []).map((s) => ({ ...s }));
+  }
+  if (
+    !isSameVideoAnnouncement(
+      pending.video_announcement,
+      base.video_announcement
+    )
+  ) {
+    next.video_announcement = pending.video_announcement
+      ? { ...pending.video_announcement }
       : null;
   }
   if (pending.qr_overlay !== base.qr_overlay) {

@@ -13,14 +13,20 @@ export async function GET() {
 
   const { data: stateRow, error: stateError } = await supabase
     .from("live_projection_state")
-    .select("mode, active_hymn_number, language, updated_at")
+    .select("mode, slide_type, active_hymn_number, language, updated_at")
     .eq("id", 1)
     .maybeSingle();
+
+  const isHymnSlide =
+    stateRow?.slide_type === "title" ||
+    stateRow?.slide_type === "stanza" ||
+    stateRow?.slide_type === "chorus";
 
   if (
     stateError ||
     !stateRow ||
     (stateRow.mode !== "fullscreen" && stateRow.mode !== "lower_third") ||
+    !isHymnSlide ||
     stateRow.active_hymn_number == null
   ) {
     return NextResponse.json({ active: null }, { status: 200, headers });

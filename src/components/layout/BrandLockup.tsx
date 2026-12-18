@@ -43,6 +43,8 @@ export function BrandLockup({ variant, priority = false }: BrandLockupProps) {
           width={300}
           height={300}
           priority={priority}
+          loading={priority ? undefined : "eager"}
+          unoptimized
           className="size-full rounded-full object-contain"
         />
       </span>
@@ -54,6 +56,8 @@ export function BrandLockup({ variant, priority = false }: BrandLockupProps) {
           aria-hidden="true"
           width={123}
           height={64}
+          priority={priority}
+          loading={priority ? undefined : "eager"}
           unoptimized
           className={styles.mountain}
         />

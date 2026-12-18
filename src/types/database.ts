@@ -244,8 +244,10 @@ export type Database = {
       };
       live_projection_state: {
         Row: {
+          active_custom_slide_id: string | null;
           active_hymn_number: number | null;
           custom_notice: Json | null;
+          custom_slides: Json;
           font_scale: string;
           id: number;
           language: string;
@@ -257,10 +259,13 @@ export type Database = {
           stanza_index: number;
           updated_at: string;
           updated_by: string | null;
+          video_announcement: Json | null;
         };
         Insert: {
+          active_custom_slide_id?: string | null;
           active_hymn_number?: number | null;
           custom_notice?: Json | null;
+          custom_slides?: Json;
           font_scale?: string;
           id?: number;
           language?: string;
@@ -272,10 +277,13 @@ export type Database = {
           stanza_index?: number;
           updated_at?: string;
           updated_by?: string | null;
+          video_announcement?: Json | null;
         };
         Update: {
+          active_custom_slide_id?: string | null;
           active_hymn_number?: number | null;
           custom_notice?: Json | null;
+          custom_slides?: Json;
           font_scale?: string;
           id?: number;
           language?: string;
@@ -287,6 +295,7 @@ export type Database = {
           stanza_index?: number;
           updated_at?: string;
           updated_by?: string | null;
+          video_announcement?: Json | null;
         };
         Relationships: [
           {
@@ -649,9 +658,54 @@ export interface HymnPublicRecord {
 
 export type ProjectionMode = "fullscreen" | "lower_third" | "logo" | "blank";
 export type ProjectionLanguage = "en" | "yo";
-export type SlideType = "title" | "stanza" | "chorus" | "notice";
+export type SlideType =
+  | "title"
+  | "stanza"
+  | "chorus"
+  | "notice"
+  | "custom"
+  | "video";
 export type QrOverlayType = "none" | "hymns" | "give" | "testimonies";
 export type FontScale = "normal" | "large" | "xlarge";
+
+export type CustomSlideChromeStyle =
+  | "branded_header"
+  | "clean_banner"
+  | "image_only";
+
+export type CustomSlideBackgroundPreset =
+  | "navy_classic"
+  | "royal_gold"
+  | "worship_violet"
+  | "dawn_amber"
+  | "charcoal_dark";
+
+export type VideoPlaybackStatus = "idle" | "playing" | "paused";
+
+export interface CustomSlide {
+  id: string;
+  kicker: string | null;
+  heading: string | null;
+  body: string | null;
+  footer_badge: string | null;
+  chrome_style: CustomSlideChromeStyle;
+  background_preset: CustomSlideBackgroundPreset;
+  background_image_url: string | null;
+  background_storage_path: string | null;
+  scrim_opacity: number;
+}
+
+export interface VideoAnnouncement {
+  url: string;
+  storage_path: string;
+  title: string;
+  size_bytes: number;
+  uploaded_at: string;
+  playback_status: VideoPlaybackStatus;
+  seek_time: number;
+  command_seq: number;
+  muted: boolean;
+}
 
 export interface CustomNotice {
   heading: string;
@@ -667,6 +721,9 @@ export interface LiveProjectionSnapshot {
   slide_type: SlideType;
   stanza_index: number;
   custom_notice: CustomNotice | null;
+  custom_slides: CustomSlide[];
+  active_custom_slide_id: string | null;
+  video_announcement: VideoAnnouncement | null;
   qr_overlay: QrOverlayType;
   font_scale: FontScale;
   queue: number[];

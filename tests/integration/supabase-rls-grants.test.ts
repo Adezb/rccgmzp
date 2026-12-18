@@ -6,7 +6,7 @@ import {
 } from "../helpers/load-env";
 
 describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pealdguwxukufodoupbp)", () => {
-  const { anonClient, adminClient } = createTestSupabaseClients();
+  const { url, anonClient, adminClient } = createTestSupabaseClients();
 
   beforeAll(async () => {
     await cleanupE2EData(adminClient);
@@ -333,6 +333,107 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
     } finally {
       if (insertedIds.length > 0) {
         await adminClient.from("hymns").delete().in("id", insertedIds);
+      }
+    }
+  });
+
+  it("enforces projection-media bucket 45 MB cap, blocks anon storage writes, and persists custom/video slide_types", async () => {
+    const { data: bucket, error: bucketErr } =
+      await adminClient.storage.getBucket("projection-media");
+    expect(bucketErr).toBeNull();
+    expect(bucket?.public).toBe(true);
+    expect(bucket?.file_size_limit).toBe(47185920);
+
+    // Anon cannot upload or delete in projection-media
+    const anonUpload = await anonClient.storage
+      .from("projection-media")
+      .upload("slides/e2e-blocked.webp", new Blob(["x"], { type: "image/webp" }));
+    expect(anonUpload.error).not.toBeNull();
+
+    const anonDelete = await anonClient.storage
+      .from("projection-media")
+      .remove(["slides/e2e-blocked.webp"]);
+    expect(anonDelete.data ?? []).toHaveLength(0);
+
+    // Verify live_projection_state accepts slide_type = 'custom' & 'video' and restores original state cleanly
+    const { data: originalRow } = await adminClient
+      .from("live_projection_state")
+      .select("*")
+      .eq("id", 1)
+      .single();
+    expect(originalRow).toBeDefined();
+
+    try {
+      const { data: customUpdated, error: customErr } = await adminClient
+        .from("live_projection_state")
+        .update({
+          slide_type: "custom",
+          custom_slides: [
+            {
+              id: "e2e-slide-1",
+              kicker: "Order of Service",
+              heading: "PRAISE & WORSHIP",
+              body: null,
+              footer_badge: null,
+              chrome_style: "clean_banner",
+              background_preset: "navy_classic",
+              background_image_url: null,
+              background_storage_path: null,
+              scrim_opacity: 55,
+            },
+          ],
+          active_custom_slide_id: "e2e-slide-1",
+        })
+        .eq("id", 1)
+        .select("slide_type, active_custom_slide_id")
+        .single();
+
+      expect(customErr).toBeNull();
+      expect(customUpdated?.slide_type).toBe("custom");
+      expect(customUpdated?.active_custom_slide_id).toBe("e2e-slide-1");
+
+      const { data: videoUpdated, error: videoErr } = await adminClient
+        .from("live_projection_state")
+        .update({
+          slide_type: "video",
+          video_announcement: {
+            url: `${url}/storage/v1/object/public/projection-media/videos/test-check.mp4`,
+            storage_path: "videos/test-check.mp4",
+            title: "Integration Check",
+            size_bytes: 1024,
+            uploaded_at: "2026-12-18T00:00:00.000Z",
+            playback_status: "idle",
+            seek_time: 0,
+            command_seq: 1,
+            muted: false,
+          },
+        })
+        .eq("id", 1)
+        .select("slide_type")
+        .single();
+
+      expect(videoErr).toBeNull();
+      expect(videoUpdated?.slide_type).toBe("video");
+    } finally {
+      if (originalRow) {
+        await adminClient
+          .from("live_projection_state")
+          .update({
+            mode: originalRow.mode,
+            active_hymn_number: originalRow.active_hymn_number,
+            language: originalRow.language,
+            slide_type: originalRow.slide_type,
+            stanza_index: originalRow.stanza_index,
+            custom_notice: originalRow.custom_notice,
+            custom_slides: originalRow.custom_slides,
+            active_custom_slide_id: originalRow.active_custom_slide_id,
+            video_announcement: originalRow.video_announcement,
+            qr_overlay: originalRow.qr_overlay,
+            font_scale: originalRow.font_scale,
+            queue: originalRow.queue,
+            revision: originalRow.revision,
+          })
+          .eq("id", 1);
       }
     }
   });

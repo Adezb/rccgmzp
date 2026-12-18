@@ -1,4 +1,5 @@
 import { ExternalLink, Mail, MapPin } from "lucide-react";
+import { OfflineAwareMapFrame } from "@/components/home/OfflineAwareMapFrame";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
@@ -92,13 +93,7 @@ export function LocationMapSection() {
           </Card>
 
           <div className="overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-white shadow-xs lg:col-span-7">
-            <iframe
-              src={MAP_EMBED_SRC}
-              title="Map showing RCCG Mount Zion Parish, 45 Yetunde Brown Street, Ifako, Gbagada, Lagos, Nigeria"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              className="aspect-[16/10] h-full min-h-[300px] w-full border-0"
-            />
+            <OfflineAwareMapFrame embedSrc={MAP_EMBED_SRC} />
           </div>
         </div>
       </div>

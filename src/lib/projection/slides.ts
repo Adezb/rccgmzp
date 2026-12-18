@@ -1,0 +1,240 @@
+import type {
+  CustomSlide,
+  CustomSlideBackgroundPreset,
+  CustomSlideChromeStyle,
+} from "@/types/database";
+
+export const MAX_CUSTOM_SLIDES = 25;
+
+export interface BackgroundPresetConfig {
+  id: CustomSlideBackgroundPreset;
+  label: string;
+  swatchClass: string;
+  stageStyle: string;
+}
+
+export const CUSTOM_SLIDE_BACKGROUND_PRESETS: Readonly<
+  Record<CustomSlideBackgroundPreset, BackgroundPresetConfig>
+> = {
+  navy_classic: {
+    id: "navy_classic",
+    label: "Sanctuary Navy",
+    swatchClass: "bg-[radial-gradient(ellipse_at_top,#122b54_0%,#0b1d3a_48%,#081428_100%)]",
+    stageStyle:
+      "radial-gradient(ellipse at top, #122b54 0%, #0b1d3a 48%, #081428 100%)",
+  },
+  royal_gold: {
+    id: "royal_gold",
+    label: "Royal Gold & Navy",
+    swatchClass: "bg-[linear-gradient(135deg,#0b1d3a_0%,#16325c_55%,#6b4e06_100%)]",
+    stageStyle:
+      "linear-gradient(135deg, #0b1d3a 0%, #16325c 55%, #6b4e06 100%)",
+  },
+  worship_violet: {
+    id: "worship_violet",
+    label: "Worship Violet",
+    swatchClass: "bg-[radial-gradient(ellipse_at_top,#3b1d5e_0%,#1f103d_55%,#0e0720_100%)]",
+    stageStyle:
+      "radial-gradient(ellipse at top, #3b1d5e 0%, #1f103d 55%, #0e0720 100%)",
+  },
+  dawn_amber: {
+    id: "dawn_amber",
+    label: "Dawn Amber",
+    swatchClass: "bg-[linear-gradient(135deg,#1d1208_0%,#5c340b_52%,#9a5b13_100%)]",
+    stageStyle:
+      "linear-gradient(135deg, #1d1208 0%, #5c340b 52%, #9a5b13 100%)",
+  },
+  charcoal_dark: {
+    id: "charcoal_dark",
+    label: "Broadcast Charcoal",
+    swatchClass: "bg-[radial-gradient(circle_at_top,#262b36_0%,#14171f_60%,#0a0c10_100%)]",
+    stageStyle:
+      "radial-gradient(circle at top, #262b36 0%, #14171f 60%, #0a0c10 100%)",
+  },
+};
+
+export const CUSTOM_SLIDE_KICKER_PRESETS: ReadonlyArray<{
+  label: string;
+  value: string;
+}> = [
+  { label: "None", value: "" },
+  { label: "Order of Service", value: "Order of Service" },
+  { label: "Worship Session", value: "Worship Session" },
+  { label: "Bible Reading", value: "Bible Reading" },
+  { label: "Tithe & Offering", value: "Tithe & Offering" },
+  { label: "Special Ministration", value: "Special Ministration" },
+  { label: "Announcement", value: "Announcement" },
+];
+
+export const CUSTOM_SLIDE_CHROME_OPTIONS: ReadonlyArray<{
+  id: CustomSlideChromeStyle;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: "branded_header",
+    label: "Branded Header",
+    description: "Parish crest + optional kicker & badge",
+  },
+  {
+    id: "clean_banner",
+    label: "Clean Banner",
+    description: "Centered typography with zero top bar",
+  },
+  {
+    id: "image_only",
+    label: "Image Only",
+    description: "Full-bleed graphic with zero text overlay",
+  },
+];
+
+export interface SundayOrderTemplateSeed {
+  label: string;
+  kicker: string | null;
+  heading: string;
+  body: string | null;
+  footer_badge: string | null;
+  chrome_style: CustomSlideChromeStyle;
+  background_preset: CustomSlideBackgroundPreset;
+}
+
+export const SUNDAY_ORDER_TEMPLATES: ReadonlyArray<SundayOrderTemplateSeed> = [
+  {
+    label: "Praise & Worship",
+    kicker: "Worship Session",
+    heading: "PRAISE & WORSHIP",
+    body: "Enter into His gates with thanksgiving, and into His courts with praise.",
+    footer_badge: "Psalm 100:4",
+    chrome_style: "clean_banner",
+    background_preset: "worship_violet",
+  },
+  {
+    label: "Bible Reading",
+    kicker: "Bible Reading",
+    heading: "THE WORD OF GOD",
+    body: "Please open your Bibles as we read together.",
+    footer_badge: null,
+    chrome_style: "branded_header",
+    background_preset: "navy_classic",
+  },
+  {
+    label: "Tithe & Offering",
+    kicker: "Tithe & Offering",
+    heading: "HONOUR THE LORD WITH YOUR SUBSTANCE",
+    body: "Ecobank · 4432026642 (General Offering & Tithe)\nJubilee-Life · 0001279272 (Zion Basilica Building Fund)",
+    footer_badge: "2 Corinthians 9:7",
+    chrome_style: "branded_header",
+    background_preset: "royal_gold",
+  },
+  {
+    label: "Special Praise",
+    kicker: "Special Ministration",
+    heading: "CHOIR SPECIAL MINISTRATION",
+    body: "Mount Zion Parish Sanctuary Choir",
+    footer_badge: null,
+    chrome_style: "clean_banner",
+    background_preset: "navy_classic",
+  },
+  {
+    label: "Charge",
+    kicker: "Order of Service",
+    heading: "THE PASTORAL CHARGE",
+    body: "Prepare your hearts to receive the word of exhortation.",
+    footer_badge: null,
+    chrome_style: "clean_banner",
+    background_preset: "dawn_amber",
+  },
+  {
+    label: "Announcement",
+    kicker: "Announcement",
+    heading: "PARISH ANNOUNCEMENTS",
+    body: "Please stay attentive for this week's parish notices and fellowship times.",
+    footer_badge: null,
+    chrome_style: "branded_header",
+    background_preset: "navy_classic",
+  },
+  {
+    label: "Father's Blessing",
+    kicker: "Order of Service",
+    heading: "THE FATHER'S BLESSING",
+    body: "The Lord bless you and keep you; the Lord make His face shine upon you.",
+    footer_badge: "Numbers 6:24–26",
+    chrome_style: "clean_banner",
+    background_preset: "royal_gold",
+  },
+  {
+    label: "Family Song",
+    kicker: "Order of Service",
+    heading: "RCCG FAMILY ANTHEM",
+    body: "We are one in the Spirit, we are one in the Lord.",
+    footer_badge: null,
+    chrome_style: "branded_header",
+    background_preset: "charcoal_dark",
+  },
+];
+
+export function generateCustomSlideId(): string {
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.randomUUID === "function"
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return `slide-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function createBlankCustomSlide(): CustomSlide {
+  return {
+    id: generateCustomSlideId(),
+    kicker: null,
+    heading: "NEW SERVICE SLIDE",
+    body: null,
+    footer_badge: null,
+    chrome_style: "clean_banner",
+    background_preset: "navy_classic",
+    background_image_url: null,
+    background_storage_path: null,
+    scrim_opacity: 55,
+  };
+}
+
+export function createSlideFromTemplate(
+  template: SundayOrderTemplateSeed
+): CustomSlide {
+  return {
+    id: generateCustomSlideId(),
+    kicker: template.kicker,
+    heading: template.heading,
+    body: template.body,
+    footer_badge: template.footer_badge,
+    chrome_style: template.chrome_style,
+    background_preset: template.background_preset,
+    background_image_url: null,
+    background_storage_path: null,
+    scrim_opacity: 55,
+  };
+}
+
+export function getNextCustomSlideId(
+  slides: ReadonlyArray<CustomSlide>,
+  activeSlideId: string | null
+): string | null {
+  if (slides.length === 0) return null;
+  if (!activeSlideId) return slides[0]?.id ?? null;
+  const idx = slides.findIndex((s) => s.id === activeSlideId);
+  if (idx === -1) return slides[0]?.id ?? null;
+  const nextIdx = Math.min(slides.length - 1, idx + 1);
+  return slides[nextIdx]?.id ?? null;
+}
+
+export function getPrevCustomSlideId(
+  slides: ReadonlyArray<CustomSlide>,
+  activeSlideId: string | null
+): string | null {
+  if (slides.length === 0) return null;
+  if (!activeSlideId) return slides[0]?.id ?? null;
+  const idx = slides.findIndex((s) => s.id === activeSlideId);
+  if (idx === -1) return slides[0]?.id ?? null;
+  const prevIdx = Math.max(0, idx - 1);
+  return slides[prevIdx]?.id ?? null;
+}

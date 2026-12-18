@@ -14,14 +14,10 @@ function buildMiddlewareRedirectUrl(
 ): URL {
   const url = request.nextUrl.clone();
   const requestHost = request.headers.get("host")?.trim().toLowerCase();
-  const expectedPort = url.port ? `:${url.port}` : "";
 
   if (
-    (url.hostname === "localhost" || url.hostname === "127.0.0.1") &&
     requestHost &&
-    (requestHost === `127.0.0.1${expectedPort}` ||
-      requestHost === `localhost${expectedPort}` ||
-      requestHost === `[::1]${expectedPort}`)
+    /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(requestHost)
   ) {
     url.host = requestHost;
   }

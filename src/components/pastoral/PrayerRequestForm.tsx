@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Lock, Send } from "lucide-react";
+import { CheckCircle2, Lock, Send, WifiOff } from "lucide-react";
 import { useActionState, useId } from "react";
 import {
   submitPrayerRequestAction,
@@ -8,6 +8,7 @@ import {
 } from "@/app/(public)/prayer-request/actions";
 import { TapSubmitButton } from "@/components/motion/TapButton";
 import { useToast } from "@/components/ui/ToastRegion";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 
 const INITIAL_STATE: PrayerActionState = {
   status: "idle",
@@ -27,6 +28,7 @@ function getFirstError(
 export function PrayerRequestForm() {
   const idPrefix = useId();
   const { showToast } = useToast();
+  const isOnline = useOnlineStatus();
 
   const [state, formAction, isPending] = useActionState(
     async (prev: PrayerActionState, formData: FormData) => {
@@ -256,16 +258,34 @@ export function PrayerRequestForm() {
         </span>
       </div>
 
+      {!isOnline ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-[#c59b27]/50 bg-[#f3e4b2]/45 px-3.5 py-2.5 text-xs font-semibold text-[#5c4302]"
+        >
+          <WifiOff aria-hidden="true" className="size-4 shrink-0" />
+          <span>
+            You are offline. Your prayer request stays safe here — reconnect to
+            the internet to submit.
+          </span>
+        </div>
+      ) : null}
+
       <TapSubmitButton
         type="submit"
         variant="primary"
         size="lg"
-        disabled={isPending}
+        disabled={isPending || !isOnline}
         className="w-full"
       >
         <Send className="size-4" aria-hidden="true" />
         <span>
-          {isPending ? "Sending Confidential Request..." : "Submit Prayer Request"}
+          {!isOnline
+            ? "Reconnect to internet to submit"
+            : isPending
+              ? "Sending Confidential Request..."
+              : "Submit Prayer Request"}
         </span>
       </TapSubmitButton>
 

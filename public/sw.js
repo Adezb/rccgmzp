@@ -1,18 +1,45 @@
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const STATIC_CACHE = `mzp-static-${CACHE_VERSION}`;
+const IMAGES_CACHE = `mzp-images-${CACHE_VERSION}`;
 const PAGES_CACHE = `mzp-pages-${CACHE_VERSION}`;
+const RSC_CACHE = `mzp-rsc-${CACHE_VERSION}`;
 
-const PRECACHE_URLS = [
-  "/offline",
-  "/hymns",
+const ALLOWED_CACHES = new Set([
+  STATIC_CACHE,
+  IMAGES_CACHE,
+  PAGES_CACHE,
+  RSC_CACHE,
+]);
+
+const MAX_IMAGES_ENTRIES = 25;
+const MAX_RSC_ENTRIES = 40;
+
+const PRECACHE_PAGES = ["/offline", "/hymns"];
+const PRECACHE_STATIC = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
+  "/icons/icon-maskable-192.png",
   "/images/rccg-site-icon.png",
   "/images/mount-zion-mark.svg",
+  "/images/bank-ecobank.webp",
+  "/images/bank-jubilee-life.webp",
 ];
 
-const CORE_PUBLIC_ROUTES = new Set(["/", "/hymns", "/give", "/about"]);
+const CACHEABLE_PUBLIC_ROUTES = new Set([
+  "/",
+  "/about",
+  "/departments",
+  "/give",
+  "/hymns",
+  "/contact",
+  "/prayer-request",
+  "/sermons",
+  "/events",
+  "/testimonies",
+  "/offline",
+]);
 
 function isExcludedPath(pathname) {
   return (
@@ -34,22 +61,130 @@ function isStaticAsset(pathname) {
   );
 }
 
+function isImageOptimizer(pathname) {
+  return pathname === "/_next/image";
+}
+
+function isRscRequest(request, url) {
+  return (
+    request.mode !== "navigate" &&
+    (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc"))
+  );
+}
+
+function isCacheablePublicRoute(pathname) {
+  return (
+    CACHEABLE_PUBLIC_ROUTES.has(pathname) || pathname.startsWith("/hymns/")
+  );
+}
+
+function buildCanonicalRscKey(url) {
+  const params = new URLSearchParams(url.search);
+  params.delete("_rsc");
+  params.sort();
+  const qs = params.toString();
+  return `${url.origin}/__rsc__${url.pathname}${qs ? `?${qs}` : ""}`;
+}
+
+async function pruneCache(cache, maxEntries) {
+  const keys = await cache.keys();
+  while (keys.length > maxEntries) {
+    const oldest = keys.shift();
+    if (oldest) {
+      await cache.delete(oldest);
+    }
+  }
+}
+
+function extractNextStaticAssetUrls(htmlText) {
+  const urls = new Set();
+  const normalized = htmlText.replace(/\\+\//g, "/");
+  const pattern = /\/_next\/static\/(?:chunks|css)\/[^\s"'<>\\,;]+?\.(?:js|css)(?:\?[^\s"'<>\\,;]+)?/g;
+  let match = pattern.exec(normalized);
+  while (match !== null) {
+    const candidate = match[0];
+    if (
+      !candidate.endsWith(".map") &&
+      !candidate.includes("/(admin)") &&
+      !candidate.includes("/admin/")
+    ) {
+      urls.add(candidate);
+    }
+    match = pattern.exec(normalized);
+  }
+  return Array.from(urls);
+}
+
+async function cacheStaticAssets(staticCache, assetUrls) {
+  const chunkList = Array.from(new Set(assetUrls));
+  let failedCount = 0;
+
+  for (let i = 0; i < chunkList.length; i += 3) {
+    const batch = chunkList.slice(i, i + 3);
+    const results = await Promise.allSettled(
+      batch.map(async (assetUrl) => {
+        const alreadyCached = await staticCache.match(assetUrl);
+        if (alreadyCached) return true;
+
+        const response = await fetchWithTimeout(new Request(assetUrl), 10000);
+        if (response && response.ok && response.type === "basic") {
+          await staticCache.put(assetUrl, response.clone());
+          return true;
+        }
+        return false;
+      })
+    );
+
+    for (const res of results) {
+      if (res.status === "rejected" || res.value !== true) {
+        failedCount += 1;
+      }
+    }
+  }
+
+  return { failedCount };
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      const staticCache = await caches.open(STATIC_CACHE);
-      const pagesCache = await caches.open(PAGES_CACHE);
-      await Promise.allSettled(
-        PRECACHE_URLS.map(async (url) => {
+      const [staticCache, pagesCache] = await Promise.all([
+        caches.open(STATIC_CACHE),
+        caches.open(PAGES_CACHE),
+      ]);
+
+      const discoveredChunks = new Set();
+
+      await Promise.allSettled([
+        ...PRECACHE_PAGES.map(async (url) => {
           const response = await fetch(url, { cache: "reload" });
-          if (!response || !response.ok) return;
-          if (url === "/offline" || url === "/hymns") {
+          if (
+            response &&
+            response.ok &&
+            response.type === "basic" &&
+            (response.headers.get("content-type") || "")
+              .toLowerCase()
+              .includes("text/html")
+          ) {
             await pagesCache.put(url, response.clone());
-          } else {
+            const htmlText = await response.text();
+            for (const assetUrl of extractNextStaticAssetUrls(htmlText)) {
+              discoveredChunks.add(assetUrl);
+            }
+          }
+        }),
+        ...PRECACHE_STATIC.map(async (url) => {
+          const response = await fetch(url, { cache: "reload" });
+          if (response && response.ok && response.type === "basic") {
             await staticCache.put(url, response.clone());
           }
-        })
-      );
+        }),
+      ]);
+
+      if (discoveredChunks.size > 0) {
+        await cacheStaticAssets(staticCache, Array.from(discoveredChunks));
+      }
+
       await self.skipWaiting();
     })()
   );
@@ -61,7 +196,7 @@ self.addEventListener("activate", (event) => {
       const cacheNames = await caches.keys();
       await Promise.all(
         cacheNames
-          .filter((name) => name !== STATIC_CACHE && name !== PAGES_CACHE)
+          .filter((name) => !ALLOWED_CACHES.has(name))
           .map((name) => caches.delete(name))
       );
       await self.clients.claim();
@@ -69,9 +204,116 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function warmCoreRoutesAndChunks(routes) {
+  const safeRoutes = (Array.isArray(routes) ? routes : []).filter(
+    (r) => typeof r === "string" && r.startsWith("/") && !isExcludedPath(r)
+  );
+  if (safeRoutes.length === 0) {
+    return { ok: true, warmedRoutes: 0, failedRoutes: 0, failedChunks: 0 };
+  }
+
+  const [pagesCache, staticCache] = await Promise.all([
+    caches.open(PAGES_CACHE),
+    caches.open(STATIC_CACHE),
+  ]);
+
+  const discoveredChunks = new Set();
+  let failedRoutes = 0;
+
+  // Warm core public HTML routes in small batches of 2
+  for (let i = 0; i < safeRoutes.length; i += 2) {
+    const batch = safeRoutes.slice(i, i + 2);
+    const batchResults = await Promise.allSettled(
+      batch.map(async (route) => {
+        let htmlText = null;
+        const existing = await pagesCache.match(route);
+        if (existing) {
+          htmlText = await existing.text();
+        } else {
+          const response = await fetchWithTimeout(
+            new Request(route, {
+              headers: { Accept: "text/html" },
+            }),
+            10000
+          );
+          const contentType = (
+            response.headers.get("content-type") || ""
+          ).toLowerCase();
+          if (
+            response &&
+            response.ok &&
+            response.type === "basic" &&
+            contentType.includes("text/html")
+          ) {
+            await pagesCache.put(route, response.clone());
+            htmlText = await response.text();
+          } else {
+            return false;
+          }
+        }
+
+        if (htmlText) {
+          for (const assetUrl of extractNextStaticAssetUrls(htmlText)) {
+            discoveredChunks.add(assetUrl);
+          }
+        }
+        return Boolean(htmlText);
+      })
+    );
+
+    for (const res of batchResults) {
+      if (res.status === "rejected" || res.value !== true) {
+        failedRoutes += 1;
+      }
+    }
+  }
+
+  // Cache missing /_next/static/(chunks|css)/* bundles discovered in core routes
+  const { failedCount: failedChunks } = await cacheStaticAssets(
+    staticCache,
+    Array.from(discoveredChunks)
+  );
+
+  return {
+    ok: failedRoutes === 0 && failedChunks === 0,
+    warmedRoutes: Math.max(0, safeRoutes.length - failedRoutes),
+    failedRoutes,
+    failedChunks,
+  };
+}
+
 self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") {
+  const payload = event.data;
+  if (!payload || typeof payload !== "object") return;
+
+  if (payload.type === "SKIP_WAITING") {
     self.skipWaiting();
+    return;
+  }
+
+  if (payload.type === "WARM_CORE_ASSETS") {
+    const replyPort = event.ports && event.ports[0] ? event.ports[0] : null;
+    const sourceClient = event.source;
+    event.waitUntil(
+      (async () => {
+        let warmResult = {
+          ok: false,
+          warmedRoutes: 0,
+          failedRoutes: Array.isArray(payload.routes) ? payload.routes.length : 0,
+          failedChunks: 0,
+        };
+        try {
+          warmResult = await warmCoreRoutesAndChunks(payload.routes);
+        } finally {
+          const message = { type: "WARM_CORE_ASSETS_DONE", ...warmResult };
+          if (replyPort) {
+            replyPort.postMessage(message);
+          } else if (sourceClient && "postMessage" in sourceClient) {
+            sourceClient.postMessage(message);
+          }
+        }
+      })()
+    );
   }
 });
 
@@ -92,9 +334,101 @@ async function handleStaticAsset(request) {
 
   const response = await fetch(request);
   if (response && response.ok && response.type === "basic") {
-    cache.put(request, response.clone());
+    await cache.put(request, response.clone());
   }
   return response;
+}
+
+async function handleImageOptimizer(event, request, url) {
+  const [imagesCache, staticCache] = await Promise.all([
+    caches.open(IMAGES_CACHE),
+    caches.open(STATIC_CACHE),
+  ]);
+
+  const cached = await imagesCache.match(request);
+  if (cached) {
+    event.waitUntil(
+      (async () => {
+        try {
+          const fresh = await fetchWithTimeout(request, 4000);
+          if (fresh && fresh.ok && fresh.type === "basic") {
+            await imagesCache.put(request, fresh.clone());
+            await pruneCache(imagesCache, MAX_IMAGES_ENTRIES);
+          }
+        } catch {
+          // Ignore background SWR failure offline.
+        }
+      })()
+    );
+    return cached;
+  }
+
+  try {
+    const response = await fetchWithTimeout(request, 4500);
+    if (response && response.ok && response.type === "basic") {
+      await imagesCache.put(request, response.clone());
+      await pruneCache(imagesCache, MAX_IMAGES_ENTRIES);
+    }
+    return response;
+  } catch {
+    const targetSrc = url.searchParams.get("url");
+    if (targetSrc) {
+      const keys = await imagesCache.keys();
+      for (const key of keys) {
+        try {
+          const keyUrl = new URL(key.url);
+          if (keyUrl.searchParams.get("url") === targetSrc) {
+            const widthTolerantMatch = await imagesCache.match(key);
+            if (widthTolerantMatch) return widthTolerantMatch;
+          }
+        } catch {
+          // Skip malformed cache key.
+        }
+      }
+
+      if (targetSrc.startsWith("/images/")) {
+        const rawMatch = await staticCache.match(targetSrc);
+        if (rawMatch) return rawMatch;
+      }
+    }
+
+    return Response.error();
+  }
+}
+
+async function handleRscFetch(request, url) {
+  const rscCache = await caches.open(RSC_CACHE);
+  const canonicalKey = buildCanonicalRscKey(url);
+  const isPrefetch = request.headers.get("Next-Router-Prefetch") === "1";
+
+  try {
+    const response = await fetchWithTimeout(request, 3000);
+    const contentType = (
+      response.headers.get("content-type") || ""
+    ).toLowerCase();
+
+    if (
+      !isPrefetch &&
+      response &&
+      response.ok &&
+      response.type === "basic" &&
+      contentType.includes("text/x-component") &&
+      isCacheablePublicRoute(url.pathname)
+    ) {
+      await rscCache.put(canonicalKey, response.clone());
+      await pruneCache(rscCache, MAX_RSC_ENTRIES);
+    }
+    return response;
+  } catch {
+    if (!isPrefetch) {
+      const cachedRsc = await rscCache.match(canonicalKey);
+      if (cachedRsc) {
+        return cachedRsc;
+      }
+    }
+    // Returning network error triggers Next.js App Router hard navigation fallback -> handleNavigation
+    return Response.error();
+  }
 }
 
 async function handleNavigation(request, url) {
@@ -102,15 +436,17 @@ async function handleNavigation(request, url) {
 
   try {
     const response = await fetchWithTimeout(request, 3500);
+    const contentType = (
+      response.headers.get("content-type") || ""
+    ).toLowerCase();
     if (
       response &&
       response.ok &&
       response.type === "basic" &&
-      (CORE_PUBLIC_ROUTES.has(url.pathname) ||
-        url.pathname.startsWith("/hymns/") ||
-        url.pathname === "/offline")
+      contentType.includes("text/html") &&
+      isCacheablePublicRoute(url.pathname)
     ) {
-      pagesCache.put(url.pathname, response.clone());
+      await pagesCache.put(url.pathname, response.clone());
     }
     return response;
   } catch {
@@ -120,8 +456,6 @@ async function handleNavigation(request, url) {
       return exactMatch;
     }
 
-    // Refinement 1: Any uncached offline navigation to /hymns/<number> falls back
-    // directly to the cached /hymns shell, which hydrates the hymn from IndexedDB.
     if (/^\/hymns\/\d+\/?$/.test(url.pathname)) {
       const hymnalShell = await pagesCache.match("/hymns");
       if (hymnalShell) {
@@ -163,6 +497,16 @@ self.addEventListener("fetch", (event) => {
 
   if (isStaticAsset(url.pathname)) {
     event.respondWith(handleStaticAsset(request));
+    return;
+  }
+
+  if (isImageOptimizer(url.pathname)) {
+    event.respondWith(handleImageOptimizer(event, request, url));
+    return;
+  }
+
+  if (isRscRequest(request, url)) {
+    event.respondWith(handleRscFetch(request, url));
     return;
   }
 

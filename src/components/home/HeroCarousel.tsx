@@ -18,8 +18,10 @@ import {
 } from "react";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { usePrefersReducedMotion } from "@/components/motion/usePrefersReducedMotion";
+import { OfflineEmblemCard } from "@/components/pwa/OfflineEmblemCard";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 
 const SLIDES = [
   { id: "welcome", markerName: "Welcome to Mount Zion" },
@@ -130,6 +132,7 @@ export function HeroCarousel() {
   const [ignoreHoverFocus, setIgnoreHoverFocus] = useState(false);
 
   const prefersReducedMotion = usePrefersReducedMotion();
+  const isOnline = useOnlineStatus();
   const isAutoplayPaused =
     isUserPaused || (prefersReducedMotion && !isExplicitPlay);
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -411,17 +414,25 @@ export function HeroCarousel() {
                     <TiltCard3D maxTilt={4} liftY={-4} tapFeedback={false}>
                       <figure className="overflow-hidden rounded-2xl border border-[#c59b27]/45 bg-[#11284d]/95 p-2.5 shadow-2xl ring-1 ring-white/10">
                         <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#071327]">
-                          <Image
-                            src="/images/hero-sanctuary.jpeg"
-                            alt="Congregation and fellowship inside RCCG Mount Zion Parish sanctuary"
-                            width={2745}
-                            height={1551}
-                            sizes="(min-width: 1280px) 640px, (min-width: 1024px) 48vw, 95vw"
-                            quality={90}
-                            priority
-                            fetchPriority="high"
-                            className="h-full w-full object-cover"
-                          />
+                          {isOnline ? (
+                            <Image
+                              src="/images/hero-sanctuary.jpeg"
+                              alt="Congregation and fellowship inside RCCG Mount Zion Parish sanctuary"
+                              width={2745}
+                              height={1551}
+                              sizes="(min-width: 1280px) 640px, (min-width: 1024px) 48vw, 95vw"
+                              quality={90}
+                              priority
+                              fetchPriority="high"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <OfflineEmblemCard
+                              testId="hero-slide-offline-card"
+                              label="Mount Zion Parish Sanctuary"
+                              className="h-full w-full"
+                            />
+                          )}
                         </div>
                         <figcaption className="flex items-center justify-between gap-2 px-2 pt-2.5 pb-1 text-xs">
                           <span className="font-semibold text-[#f3e4b2]">
@@ -486,16 +497,24 @@ export function HeroCarousel() {
                   <div className="lg:col-span-6">
                     <TiltCard3D maxTilt={4} liftY={-4} tapFeedback={false}>
                       <figure className="overflow-hidden rounded-2xl border border-[#c59b27]/45 bg-[#11284d]/95 p-2.5 shadow-2xl ring-1 ring-white/10">
-                        <div className="relative aspect-[2048/1118] w-full overflow-hidden rounded-xl bg-[#9d9d9d]">
-                          <Image
-                            src="/images/hero-basilica.jpg"
-                            alt="Architectural 3D render of Proposed Zion Basilica at 45 Yetunde Brown Street, Ifako-Gbagada, Lagos"
-                            width={2048}
-                            height={1118}
-                            sizes="(min-width: 1280px) 640px, (min-width: 1024px) 48vw, 95vw"
-                            quality={90}
-                            className="h-full w-full object-contain"
-                          />
+                        <div className="relative aspect-[2048/1118] w-full overflow-hidden rounded-xl bg-[#071327]">
+                          {isOnline ? (
+                            <Image
+                              src="/images/hero-basilica.jpg"
+                              alt="Architectural 3D render of Proposed Zion Basilica at 45 Yetunde Brown Street, Ifako-Gbagada, Lagos"
+                              width={2048}
+                              height={1118}
+                              sizes="(min-width: 1280px) 640px, (min-width: 1024px) 48vw, 95vw"
+                              quality={90}
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <OfflineEmblemCard
+                              testId="hero-slide-offline-card"
+                              label="Proposed Zion Basilica Project"
+                              className="h-full w-full"
+                            />
+                          )}
                         </div>
                         <figcaption className="flex items-center justify-between gap-2 px-2 pt-2.5 pb-1 text-xs">
                           <span className="font-semibold text-[#f3e4b2]">

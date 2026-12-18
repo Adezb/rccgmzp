@@ -116,11 +116,9 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       expect(seedError).toBeNull();
 
       await page.goto("/hymns", { waitUntil: "load" });
-      await page.waitForFunction(async () => {
-        if (!("serviceWorker" in navigator)) return false;
-        await navigator.serviceWorker.ready;
-        return Boolean(navigator.serviceWorker.controller);
-      });
+      await page.waitForFunction(() =>
+        Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller)
+      );
       await expect(
         page.getByText(/Offline Ready · [1-9]\d* Hymns/i)
       ).toBeVisible({
@@ -165,11 +163,121 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       // Also verify direct navigation to unvisited /hymns/9901 offline uses SW /hymns shell + IndexedDB
       await page.goto(`/hymns/${testHymnNum}`, { waitUntil: "domcontentloaded" });
       await expect(
-        page.getByRole("heading", { name: /Olóòótọ́|Great Is Thy Faithfulness/i })
+        page.getByRole("heading", {
+          level: 1,
+          name: /Olóòótọ́|Great Is Thy Faithfulness/i,
+        })
       ).toBeVisible({ timeout: 10000 });
     } finally {
       await context.setOffline(false);
       await cleanupE2EData(adminClient);
+    }
+  });
+
+  test("Sprint 1.5 offline-first PWA: brand/bank logos render crisply, offline cards replace photos/map, zero broken images", async ({
+    page,
+    context,
+  }, testInfo) => {
+    await page.goto("/", { waitUntil: "load" });
+    await page.waitForFunction(
+      () =>
+        Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller) &&
+        window.sessionStorage.getItem("mzp_sw_warmed_v2") === "1",
+      null,
+      { timeout: 30000 }
+    );
+
+    await context.setOffline(true);
+
+    try {
+      await expect(page.getByTestId("offline-status-banner")).toBeVisible();
+      await expect(
+        page.getByRole("group", { name: "1 of 2" }).getByTestId("hero-slide-offline-card")
+      ).toBeVisible();
+      await expect(page.getByTestId("map-offline-card")).toBeVisible();
+
+      // Verify Slide 2 also shows offline emblem card without broken images
+      await page.getByRole("button", { name: /Go to slide 2/i }).click();
+      await expect(
+        page.getByRole("group", { name: "2 of 2" }).getByTestId("hero-slide-offline-card")
+      ).toBeVisible();
+
+      // Zero broken <img> elements on Home offline & crests loaded
+      await expect
+        .poll(
+          async () => {
+            const imgs = await page.evaluate(() =>
+              Array.from(document.querySelectorAll("img")).map((img) => ({
+                src: img.getAttribute("src") ?? "",
+                complete: img.complete,
+                naturalWidth: img.naturalWidth,
+              }))
+            );
+            return (
+              imgs.length >= 2 &&
+              imgs.every((img) => img.complete && img.naturalWidth > 0)
+            );
+          },
+          { message: "Expected all precached images on / to complete cleanly offline" }
+        )
+        .toBe(true);
+
+      // Navigate offline to /about -> Gallery offline card + zero broken images
+      await page.goto("/about", { waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("gallery-offline-card")).toBeVisible();
+      if (testInfo.project.name === "desktop-1440") {
+        await expect(page.getByTestId("page-hero-offline-card")).toBeVisible();
+      }
+      await expect
+        .poll(
+          async () =>
+            page.evaluate(() =>
+              Array.from(document.querySelectorAll("img"))
+                .filter((img) => !img.complete || img.naturalWidth === 0)
+                .map((img) => img.getAttribute("src"))
+            ),
+          { message: "Expected zero broken <img> elements on /about offline" }
+        )
+        .toEqual([]);
+
+      // Navigate offline to /give -> Bank logos loaded + CopyButton hydrates cleanly
+      await page.goto("/give", { waitUntil: "domcontentloaded" });
+      await expect
+        .poll(
+          async () => {
+            const imgs = await page.evaluate(() =>
+              Array.from(document.querySelectorAll("img")).map((img) => ({
+                src: img.getAttribute("src") ?? "",
+                complete: img.complete,
+                naturalWidth: img.naturalWidth,
+              }))
+            );
+            return (
+              imgs.some((i) => i.src.includes("bank-ecobank.webp") && i.naturalWidth > 0) &&
+              imgs.some((i) => i.src.includes("bank-jubilee-life.webp") && i.naturalWidth > 0) &&
+              imgs.every((i) => i.complete && i.naturalWidth > 0)
+            );
+          },
+          { message: "Expected Ecobank & Jubilee Life logos + crests to render cleanly on /give offline" }
+        )
+        .toBe(true);
+
+      // Offline form submit guardrails on /contact and /prayer-request
+      await page.goto("/contact", { waitUntil: "domcontentloaded" });
+      const contactSubmit = page.getByRole("button", {
+        name: /Reconnect to internet to submit/i,
+      });
+      await expect(contactSubmit).toBeVisible();
+      await expect(contactSubmit).toBeDisabled();
+
+      await page.goto("/prayer-request", { waitUntil: "domcontentloaded" });
+      const prayerSubmit = page.getByRole("button", {
+        name: /Reconnect to internet to submit/i,
+      });
+      await expect(prayerSubmit).toBeVisible();
+      await expect(prayerSubmit).toBeDisabled();
+    } finally {
+      await context.setOffline(false);
     }
   });
 
@@ -181,6 +289,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       testInfo.project.name !== "desktop-1440",
       "Run multi-context presenter & OBS broadcast suite once on desktop-1440"
     );
+    test.setTimeout(90000);
 
     // 1. Unauthenticated /api/admin/* calls must return 401 JSON (not HTML redirect)
     const unauthImport = await request.post("/api/admin/hymns/import", {
@@ -203,6 +312,21 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       },
     });
     expect(unauthPresenter.status()).toBe(401);
+
+    const unauthMediaSign = await request.post("/api/admin/presenter/media/sign", {
+      data: {
+        kind: "announcement_video",
+        filename: "clip.mp4",
+        contentType: "video/mp4",
+        sizeBytes: 1024,
+      },
+    });
+    expect(unauthMediaSign.status()).toBe(401);
+
+    const unauthMediaDel = await request.delete("/api/admin/presenter/media", {
+      data: { action: "delete_video" },
+    });
+    expect(unauthMediaDel.status()).toBe(401);
 
     const { adminClient } = createTestSupabaseClients();
     const runTag = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -275,11 +399,11 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await adminPage
         .getByRole("button", { name: "Validate & Dry-Run Preview" })
         .click();
-      await expect(adminPage.getByText(/To Insert: 1/)).toBeVisible();
+      await expect(adminPage.getByText(/To Insert: 1/)).toBeVisible({ timeout: 15000 });
       await adminPage
         .getByRole("button", { name: /Confirm & Commit Import/i })
         .click();
-      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible();
+      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 15000 });
 
       // Switch to yoruba_only merge
       await adminPage.getByText("Yorùbá Only (Merge)").click();
@@ -301,11 +425,11 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await adminPage
         .getByRole("button", { name: "Validate & Dry-Run Preview" })
         .click();
-      await expect(adminPage.getByText(/To Update: 1/)).toBeVisible();
+      await expect(adminPage.getByText(/To Update: 1/)).toBeVisible({ timeout: 15000 });
       await adminPage
         .getByRole("button", { name: /Confirm & Commit Import/i })
         .click();
-      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible();
+      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 15000 });
 
       // Re-run english_only update and confirm Yoruba lyrics remain intact in DB
       await adminPage.getByText("English Only", { exact: true }).click();
@@ -328,10 +452,11 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await adminPage
         .getByRole("button", { name: "Validate & Dry-Run Preview" })
         .click();
+      await expect(adminPage.getByText(/To Update: 1/)).toBeVisible({ timeout: 15000 });
       await adminPage
         .getByRole("button", { name: /Confirm & Commit Import/i })
         .click();
-      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible();
+      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 15000 });
 
       const { data: mergedRow } = await adminClient
         .from("hymns")
@@ -400,9 +525,123 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await expect(obsPage.locator('[data-testid="projection-stage"]')).toContainText(
         "Ìdánilójú, Jésù ni t’èmi!"
       );
+
+      // 4. Sprint 1.5 Presenter Upgrade: Clear Hymn -> Service Slides (draft-isolated + zero hardcoded labels + Arrow stepping) -> Video News + End-of-Service Cleanup
+      await adminPage.getByRole("button", { name: "Clear Hymn" }).click();
+      await expect(
+        obsPage.locator('[data-projection-mode="logo"]')
+      ).toBeVisible({ timeout: 10000 });
+
+      // Switch to Service Slides tab and verify draft-isolation
+      await adminPage.getByRole("tab", { name: /Service Slides/i }).click();
+      await adminPage.getByRole("button", { name: "New Slide" }).click();
+      await adminPage.getByRole("button", { name: /Branded Header/i }).click();
+      await adminPage.getByLabel(/Headline \(Optional\)/i).fill("PRAISE & WORSHIP SESSION");
+      await adminPage.getByLabel(/Top Pill \/ Kicker/i).fill("");
+      await adminPage.getByLabel(/Sub-Badge/i).fill("");
+
+      // Must NOT live-broadcast while editing draft
+      await adminPage.waitForTimeout(250);
+      await expect(
+        obsPage.locator('[data-projection-mode="logo"]')
+      ).toBeVisible();
+
+      await adminPage.getByRole("button", { name: /Save & Go Live/i }).click();
+      const customStage = obsPage.locator('[data-testid="projection-stage"]');
+      await expect(customStage).toContainText("PRAISE & WORSHIP SESSION", {
+        timeout: 10000,
+      });
+      await expect(customStage).not.toContainText("SANCTUARY ANNOUNCEMENT");
+      await expect(customStage).not.toContainText("NOTICE");
+
+      // Add a second custom slide and step with ArrowRight / ArrowLeft
+      await adminPage.getByRole("button", { name: "New Slide" }).click();
+      await adminPage.getByLabel(/Headline \(Optional\)/i).fill("THE PASTORAL CHARGE");
+      await adminPage.getByRole("button", { name: "Save Slide", exact: true }).click();
+      await adminPage.keyboard.press("ArrowRight");
+      await expect(customStage).toContainText("THE PASTORAL CHARGE", {
+        timeout: 10000,
+      });
+      await adminPage.keyboard.press("ArrowLeft");
+      await expect(customStage).toContainText("PRAISE & WORSHIP SESSION", {
+        timeout: 10000,
+      });
+
+      // Switch to Video News tab, upload small video via real signed URL, test Go Live, preview mute, onEnded standby & End Service cleanup
+      await adminPage.getByRole("tab", { name: /Video News/i }).click();
+      await adminPage.getByLabel(/Announcement Title/i).fill(`${E2E_PREFIX} Sunday Promo`);
+      await adminPage.locator("#video-file-input").setInputFiles({
+        name: "e2e-promo.webm",
+        mimeType: "video/webm",
+        buffer: Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZw==", "base64"),
+      });
+
+      await expect(
+        adminPage.getByTestId("end-of-service-cleanup-banner")
+      ).toBeVisible({ timeout: 20000 });
+
+      const goLiveVideoPatchPromise = adminPage.waitForResponse(async (res) => {
+        if (
+          !res.url().includes("/api/admin/presenter/state") ||
+          res.request().method() !== "PATCH" ||
+          !res.ok()
+        ) {
+          return false;
+        }
+        const json = (await res.json().catch(() => null)) as {
+          state?: { slide_type?: string };
+        } | null;
+        return json?.state?.slide_type === "video";
+      });
+      await adminPage.getByRole("button", { name: "Go Live with Video" }).click();
+      await expect(
+        obsPage.locator('[data-projection-slide-type="video"] video')
+      ).toBeVisible({ timeout: 10000 });
+      await goLiveVideoPatchPromise;
+
+      // Live Preview Mirror <video> MUST stay strictly muted
+      const previewVideoMuted = await adminPage.evaluate(() => {
+        const previewStage = document.querySelector('[data-testid="projection-stage"]');
+        const vid = previewStage?.querySelector("video");
+        return vid ? vid.muted : null;
+      });
+      expect(previewVideoMuted).toBe(true);
+
+      // Video ended on OBS transitions cleanly back to Mount Zion Logo standby
+      await obsPage.locator('[data-projection-slide-type="video"] video').dispatchEvent("ended");
+      await expect(
+        obsPage.locator('[data-projection-mode="logo"][data-video-ended="true"]')
+      ).toBeVisible({ timeout: 10000 });
+
+      // Admin Dashboard displays storage reminder badge
+      const dashPage = await adminContext.newPage();
+      await dashPage.goto("/admin", { waitUntil: "load" });
+      await expect(
+        dashPage.getByTestId("dashboard-video-cleanup-reminder")
+      ).toBeVisible();
+      await dashPage.close();
+
+      // End Service & Clear Media deletes storage file and resets OBS to Logo
+      await adminPage.getByRole("button", { name: "End Service & Clear Media" }).first().click();
+      await adminPage.getByRole("button", { name: "Confirm End Service" }).click();
+      await expect(
+        adminPage.getByTestId("end-of-service-cleanup-banner")
+      ).toBeHidden({ timeout: 15000 });
+      await expect(
+        obsPage.locator('[data-projection-mode="logo"]')
+      ).toBeVisible({ timeout: 10000 });
     } finally {
       await adminContext.close();
       await obsContext.close();
+      const { data: leftoverVideos } = await adminClient.storage
+        .from("projection-media")
+        .list("videos", { limit: 100 });
+      const videoPaths = (leftoverVideos ?? [])
+        .filter((f) => f.name && f.name !== ".emptyFolderPlaceholder")
+        .map((f) => `videos/${f.name}`);
+      if (videoPaths.length > 0) {
+        await adminClient.storage.from("projection-media").remove(videoPaths);
+      }
       if (initialProjRow) {
         await adminClient
           .from("live_projection_state")
@@ -413,6 +652,9 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
             slide_type: initialProjRow.slide_type,
             stanza_index: initialProjRow.stanza_index,
             custom_notice: initialProjRow.custom_notice,
+            custom_slides: initialProjRow.custom_slides,
+            active_custom_slide_id: initialProjRow.active_custom_slide_id,
+            video_announcement: initialProjRow.video_announcement,
             qr_overlay: initialProjRow.qr_overlay,
             font_scale: initialProjRow.font_scale,
             queue: initialProjRow.queue,

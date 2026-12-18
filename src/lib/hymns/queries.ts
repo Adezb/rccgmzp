@@ -1,18 +1,12 @@
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import type {
-  CustomNotice,
-  FontScale,
   HymnPublicRecord,
   HymnRow,
   HymnStanza,
   Json,
-  LiveProjectionSnapshot,
-  LiveProjectionStateRow,
-  ProjectionLanguage,
-  ProjectionMode,
-  QrOverlayType,
-  SlideType,
 } from "@/types/database";
+
+export { mapProjectionRowToSnapshot } from "@/lib/projection/normalize";
 
 export const HYMNS_CACHE_TAG = "hymns";
 
@@ -58,64 +52,6 @@ export function mapHymnRowToPublicRecord(row: HymnRow): HymnPublicRecord {
     stanzas_yo: parseStanzasJson(row.stanzas_yo),
     chorus_yo: parseChorusJson(row.chorus_yo),
     is_published: row.is_published,
-    updated_at: row.updated_at,
-  };
-}
-
-export function mapProjectionRowToSnapshot(
-  row: LiveProjectionStateRow | null
-): LiveProjectionSnapshot {
-  if (!row) {
-    return {
-      id: 1,
-      mode: "logo",
-      active_hymn_number: null,
-      language: "en",
-      slide_type: "title",
-      stanza_index: 0,
-      custom_notice: null,
-      qr_overlay: "none",
-      font_scale: "normal",
-      queue: [],
-      revision: 0,
-      updated_at: new Date(0).toISOString(),
-    };
-  }
-
-  let parsedNotice: CustomNotice | null = null;
-  if (
-    row.custom_notice &&
-    typeof row.custom_notice === "object" &&
-    !Array.isArray(row.custom_notice)
-  ) {
-    const obj = row.custom_notice as Record<string, unknown>;
-    if (typeof obj.heading === "string" && typeof obj.body === "string") {
-      parsedNotice = {
-        heading: obj.heading,
-        body: obj.body,
-        reference: typeof obj.reference === "string" ? obj.reference : null,
-      };
-    }
-  }
-
-  const parsedQueue = Array.isArray(row.queue)
-    ? row.queue.filter(
-        (n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0
-      )
-    : [];
-
-  return {
-    id: row.id,
-    mode: (row.mode as ProjectionMode) || "logo",
-    active_hymn_number: row.active_hymn_number,
-    language: (row.language as ProjectionLanguage) || "en",
-    slide_type: (row.slide_type as SlideType) || "title",
-    stanza_index: row.stanza_index,
-    custom_notice: parsedNotice,
-    qr_overlay: (row.qr_overlay as QrOverlayType) || "none",
-    font_scale: (row.font_scale as FontScale) || "normal",
-    queue: parsedQueue,
-    revision: Number(row.revision) || 0,
     updated_at: row.updated_at,
   };
 }

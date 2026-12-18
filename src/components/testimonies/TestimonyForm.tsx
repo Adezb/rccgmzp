@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Send, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Send, ShieldCheck, WifiOff } from "lucide-react";
 import { useActionState, useId } from "react";
 import {
   submitTestimonyAction,
@@ -8,6 +8,7 @@ import {
 } from "@/app/(public)/testimonies/actions";
 import { TapSubmitButton } from "@/components/motion/TapButton";
 import { useToast } from "@/components/ui/ToastRegion";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 import { TESTIMONY_CATEGORIES } from "@/lib/validators/testimony";
 
 const INITIAL_STATE: TestimonyActionState = {
@@ -31,6 +32,7 @@ function getFirstError(
 export function TestimonyForm() {
   const idPrefix = useId();
   const { showToast } = useToast();
+  const isOnline = useOnlineStatus();
 
   const [state, formAction, isPending] = useActionState(
     async (prev: TestimonyActionState, formData: FormData) => {
@@ -398,16 +400,34 @@ export function TestimonyForm() {
         </span>
       </div>
 
+      {!isOnline ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-lg border border-[#c59b27]/50 bg-[#f3e4b2]/45 px-3.5 py-2.5 text-xs font-semibold text-[#5c4302]"
+        >
+          <WifiOff aria-hidden="true" className="size-4 shrink-0" />
+          <span>
+            You are offline. Your testimony stays safe here — reconnect to the
+            internet to submit.
+          </span>
+        </div>
+      ) : null}
+
       <TapSubmitButton
         type="submit"
         variant="primary"
         size="lg"
-        disabled={isPending}
+        disabled={isPending || !isOnline}
         className="w-full"
       >
         <Send className="size-4" aria-hidden="true" />
         <span>
-          {isPending ? "Submitting Testimony..." : "Submit Testimony"}
+          {!isOnline
+            ? "Reconnect to internet to submit"
+            : isPending
+              ? "Submitting Testimony..."
+              : "Submit Testimony"}
         </span>
       </TapSubmitButton>
 

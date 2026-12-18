@@ -22,6 +22,7 @@
 | **Phase 4B** | Admin Testimonies (`/admin/testimonies`) — Approve/Archive, client-side `@react-pdf/renderer` `pdf().toBlob()` A4 Pulpit PDF (unread-all OR checkbox-selected, including non-online-published service-consented items), batch "Mark Read in Service" | Client PDF download works without SSR bundling errors, atomic batch mark-read | **🚦 Gate 4B** |
 | **Phase 4C** | Prayer Request (`/prayer-request`), Contact (`/contact`), Resend (`prayer@` & `info@rccgmzp.com`), `/admin/inbox` | Plain `.insert()`, Resend dispatch, zero `anon` `SELECT` verified | **🚦 Gate 4C** |
 | **Phase 5A** | Vitest unit + live `rccg-mzp` RLS/`GRANT` integration suite + Playwright E2E (`360px` & `1440px`) | All static, unit, integration, and E2E checks pass with zero test residue | **🚦 Gate 5A** |
+| **Sprint 1.5** | `0003_presenter_custom_slides_and_media.sql`, `sw.js` `v2` (RSC + route chunk warming + lightweight offline cards), tabbed Live Presenter (Clear Hymn, Order-of-Service Custom Slide Deck, Video News signed uploader & compulsory cleanup) | `typecheck`, `lint`, `build`, `get_advisors`, Vitest unit + integration, Playwright offline + OBS E2E pass | **🚦 Gate 1.5** |
 | **Phase 5B** | Production deploy, Qservers Webmail backup, WordPress `wp-content/uploads` media & content migration, Zoho Mail + Resend DNS, Qservers hosting cancellation before Dec 17, 2026 | `docs/09-cutover-runbook.md` & `docs/10-launch-verification.md` complete | **🚦 Gate 5B** |
 
 ---

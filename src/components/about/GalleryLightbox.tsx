@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, ImageIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, ImageIcon, WifiOff } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import { Reveal3D } from "@/components/motion/Reveal3D";
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ModalDialog } from "@/components/ui/ModalDialog";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 import type { GalleryItem } from "@/types/database";
 
 interface GalleryLightboxProps {
@@ -16,6 +17,7 @@ interface GalleryLightboxProps {
 }
 
 export function GalleryLightbox({ items }: GalleryLightboxProps) {
+  const isOnline = useOnlineStatus();
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   const activeItem =
@@ -51,6 +53,28 @@ export function GalleryLightbox({ items }: GalleryLightboxProps) {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedIndex, showPrev, showNext]);
+
+  if (!isOnline) {
+    return (
+      <Card
+        tinted
+        data-testid="gallery-offline-card"
+        className="flex flex-col items-center gap-3 border-[#c59b27]/40 py-12 text-center"
+      >
+        <div className="inline-flex size-12 items-center justify-center rounded-full bg-[#0b1d3a] text-[#f3e4b2]">
+          <WifiOff aria-hidden="true" className="size-6" />
+        </div>
+        <h3 className="font-display text-2xl font-bold text-[#0b1d3a]">
+          Parish Photo Gallery
+        </h3>
+        <p className="max-w-[56ch] text-sm leading-relaxed text-[#475569]">
+          Connect to the internet to explore moments of worship, fellowship, and
+          sanctuary milestones. Photos are paused in offline mode to keep the
+          app fast and save your data.
+        </p>
+      </Card>
+    );
+  }
 
   if (items.length === 0) {
     return (

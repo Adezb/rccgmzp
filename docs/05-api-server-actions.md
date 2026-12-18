@@ -27,7 +27,7 @@
 | `/admin` | `super_admin` / `editor` | Dashboard summary counts |
 | `/admin/sermons` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Sermons CRUD + optional cover/MP3 uploads |
 | `/admin/hymns` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Bilingual Hymns CRUD + 3-mode Bulk JSON Importer (`english_only`, `yoruba_only`, `full_bilingual`) |
-| `/admin/presenter` | `super_admin` / `editor` | Media Desk OBS Live Presenter console (Sunday Queue, Slide Deck Grid, Live Preview Mirror, hotkeys) |
+| `/admin/presenter` | `super_admin` / `editor` | Media Desk OBS Live Presenter console (Sunday Queue, Hymn Slides with Clear Hymn, Service Slides deck, Video News remote player, Cleanup Banner, hotkeys) |
 | `/admin/events` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Events CRUD (including `theme`) + flyer upload |
 | `/admin/gallery` | `super_admin` / `editor` | Gallery upload (`<= 400 KB` target WebP / `<= 512 KB` WebP or JPEG) & ordering |
 | `/admin/testimonies` | `super_admin` / `editor` | Moderation queue, client-side `@react-pdf/renderer` `pdf().toBlob()` A4 Pulpit PDF export (unread-all OR checkbox-selected), batch **"Mark Read in Service"** |
@@ -37,7 +37,9 @@
 | `GET /api/hymns/catalog` | Public (Edge CDN) | Full published hymnal JSON for atomic IndexedDB reconciliation (`ETag` / `304`) |
 | `GET /api/projection/active` | Public (Edge CDN) | Lightweight active sanctuary hymn endpoint (`s-maxage=10`, zero congregation WebSockets) |
 | `POST /api/admin/hymns/import` | Authenticated (`requireActiveAdminApi`) | Dry-run preview & chunked commit endpoint for 3-mode bulk JSON imports |
-| `PATCH /api/admin/presenter/state` | Authenticated (`requireActiveAdminApi`) | Persists `live_projection_state` (`id = 1`) with monotonic `revision` guard |
+| `PATCH /api/admin/presenter/state` | Authenticated (`requireActiveAdminApi`) | Persists `live_projection_state` (`id = 1`) with monotonic `revision` guard and automatic `slides/*` & `videos/*` orphan cleanup |
+| `POST /api/admin/presenter/media/sign` | Authenticated (`requireActiveAdminApi`) | Issues short-lived signed upload URLs for `projection-media` (5 MB images under `slides/`, 45 MB MP4/WebM videos under `videos/`) |
+| `DELETE /api/admin/presenter/media` | Authenticated (`requireActiveAdminApi`) | Purges announcement video (`delete_video`), removes slide graphic (`delete_slide_image`), or resets service (`end_service_reset`) |
 | `POST /api/admin/logout` | Authenticated | Signs out Supabase SSR session and sends `Clear-Site-Data: "cookies", "storage", "cache"` |
 
 > [!NOTE]

@@ -8,7 +8,9 @@ import {
   computeBaseSlideRem,
   resolveHymnLanguageContent,
 } from "@/lib/projection/channel";
+import { CUSTOM_SLIDE_BACKGROUND_PRESETS } from "@/lib/projection/slides";
 import type {
+  CustomSlide,
   HymnPublicRecord,
   LiveProjectionSnapshot,
 } from "@/types/database";
@@ -20,6 +22,14 @@ interface ProjectionStageProps {
   siteUrl?: string;
 }
 
+function getCustomSlideLines(slide: CustomSlide): string[] {
+  if (!slide.body) return [];
+  return slide.body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export function ProjectionStage({
   state,
   activeHymn,
@@ -28,26 +38,70 @@ export function ProjectionStage({
 }: ProjectionStageProps) {
   const lyricsViewportRef = useRef<HTMLDivElement | null>(null);
   const lyricsContentRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastVideoKeyRef = useRef<string | null>(null);
+  const lastCommandSeqRef = useRef<number | null>(null);
+
   const [fitScale, setFitScale] = useState(1);
+  const [endedVideoKey, setEndedVideoKey] = useState<string | null>(null);
+
+  const activeCustomSlide = useMemo(() => {
+    if (state.slide_type !== "custom") return null;
+    const slides = state.custom_slides ?? [];
+    if (slides.length === 0) return null;
+    if (state.active_custom_slide_id) {
+      const matched = slides.find(
+        (slide) => slide.id === state.active_custom_slide_id
+      );
+      if (matched) return matched;
+    }
+    return slides[0] ?? null;
+  }, [state.active_custom_slide_id, state.custom_slides, state.slide_type]);
+
+  const activeVideo =
+    state.slide_type === "video" ? state.video_announcement : null;
+  const activeVideoKey = activeVideo
+    ? `${activeVideo.url}:${activeVideo.command_seq}`
+    : null;
+  const isVideoEnded = Boolean(
+    activeVideoKey && endedVideoKey === activeVideoKey
+  );
 
   const slideContent = useMemo(() => {
+    if (state.slide_type === "custom" && activeCustomSlide) {
+      const lines = getCustomSlideLines(activeCustomSlide);
+      return {
+        kind: "custom" as const,
+        kicker: activeCustomSlide.kicker,
+        title: activeCustomSlide.heading,
+        footerBadge: activeCustomSlide.footer_badge,
+        lines,
+        chromeStyle: activeCustomSlide.chrome_style,
+        backgroundPreset: activeCustomSlide.background_preset,
+        backgroundImageUrl: activeCustomSlide.background_image_url,
+        scrimOpacity: activeCustomSlide.scrim_opacity,
+      };
+    }
+
     if (state.slide_type === "notice" && state.custom_notice) {
       const noticeLines = state.custom_notice.body
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter(Boolean);
       return {
-        badge: "NOTICE",
-        headerLabel: "SANCTUARY ANNOUNCEMENT",
+        kind: "notice" as const,
+        kicker: null,
         title: state.custom_notice.heading,
-        subtitle: state.custom_notice.reference ?? null,
+        footerBadge: state.custom_notice.reference ?? null,
         lines: noticeLines.length > 0 ? noticeLines : [state.custom_notice.body],
-        isTitleSlide: false,
-        languageLabel: "EN" as const,
       };
     }
 
-    if (!activeHymn) {
+    if (
+      state.slide_type === "custom" ||
+      state.slide_type === "video" ||
+      !activeHymn
+    ) {
       return null;
     }
 
@@ -64,42 +118,62 @@ export function ProjectionStage({
 
     if (state.slide_type === "chorus" && resolved.chorus?.length) {
       return {
+        kind: "hymn" as const,
         badge: "CHORUS",
         headerLabel: `HYMN #${activeHymn.hymn_number}`,
         title: formatText(resolved.title),
         subtitle: null,
         lines: resolved.chorus.map(formatText),
         isTitleSlide: false,
-        languageLabel: resolved.effectiveLanguage === "yo" ? ("YO" as const) : ("EN" as const),
+        languageLabel:
+          resolved.effectiveLanguage === "yo" ? ("YO" as const) : ("EN" as const),
       };
     }
 
     if (state.slide_type === "stanza" && resolved.stanzas[safeIndex]) {
       const stanza = resolved.stanzas[safeIndex];
       return {
+        kind: "hymn" as const,
         badge: `VERSE ${stanza.number}`,
         headerLabel: `HYMN #${activeHymn.hymn_number}`,
         title: formatText(resolved.title),
         subtitle: null,
         lines: stanza.lines.map(formatText),
         isTitleSlide: false,
-        languageLabel: resolved.effectiveLanguage === "yo" ? ("YO" as const) : ("EN" as const),
+        languageLabel:
+          resolved.effectiveLanguage === "yo" ? ("YO" as const) : ("EN" as const),
       };
     }
 
     return {
+      kind: "hymn" as const,
       badge: "HYMN",
       headerLabel: `HYMN #${activeHymn.hymn_number}`,
       title: formatText(resolved.title),
-      subtitle: activeHymn.tune ? `Tune: ${activeHymn.tune}` : activeHymn.author ?? null,
+      subtitle: activeHymn.tune
+        ? `Tune: ${activeHymn.tune}`
+        : activeHymn.author ?? null,
       lines: [formatText(resolved.title)],
       isTitleSlide: true,
-      languageLabel: resolved.effectiveLanguage === "yo" ? ("YO" as const) : ("EN" as const),
+      languageLabel:
+        resolved.effectiveLanguage === "yo" ? ("YO" as const) : ("EN" as const),
     };
-  }, [activeHymn, state.custom_notice, state.language, state.slide_type, state.stanza_index]);
+  }, [
+    activeCustomSlide,
+    activeHymn,
+    state.custom_notice,
+    state.language,
+    state.slide_type,
+    state.stanza_index,
+  ]);
 
   const baseRem = useMemo(() => {
-    const lines = slideContent?.lines ?? ["RCCG Mount Zion Parish"];
+    const lines =
+      slideContent && slideContent.lines.length > 0
+        ? slideContent.lines
+        : slideContent?.title
+          ? [slideContent.title]
+          : ["RCCG Mount Zion Parish"];
     return computeBaseSlideRem(lines, state.font_scale, state.mode);
   }, [slideContent, state.font_scale, state.mode]);
 
@@ -112,6 +186,10 @@ export function ProjectionStage({
     state.language,
     state.font_scale,
     state.active_hymn_number,
+    state.active_custom_slide_id,
+    activeCustomSlide?.heading,
+    activeCustomSlide?.body,
+    activeCustomSlide?.chrome_style,
     state.custom_notice?.body,
     state.custom_notice?.heading,
   ]);
@@ -125,7 +203,9 @@ export function ProjectionStage({
       const available = viewport.clientHeight;
       const needed = content.scrollHeight;
       if (available > 0 && needed > available + 2) {
-        setFitScale((prev) => (prev > 0.52 ? Number((prev * 0.92).toFixed(3)) : prev));
+        setFitScale((prev) =>
+          prev > 0.52 ? Number((prev * 0.92).toFixed(3)) : prev
+        );
       }
     };
 
@@ -135,6 +215,75 @@ export function ProjectionStage({
     observer.observe(content);
     return () => observer.disconnect();
   }, [fitScale, slideContent, state.mode]);
+
+  // Video remote playback & strict preview mute enforcement
+  useEffect(() => {
+    const el = videoRef.current;
+    if (
+      !el ||
+      state.mode !== "fullscreen" ||
+      state.slide_type !== "video" ||
+      !activeVideo ||
+      isVideoEnded
+    ) {
+      if (state.slide_type !== "video") {
+        lastVideoKeyRef.current = null;
+        lastCommandSeqRef.current = null;
+      }
+      return;
+    }
+
+    // Strict echo safety: presenter Live Preview Mirror MUST always stay muted
+    if (preview) {
+      el.muted = true;
+      el.volume = 0;
+    } else {
+      el.muted = activeVideo.muted;
+      if (!activeVideo.muted) {
+        el.volume = 1;
+      }
+    }
+
+    const urlChanged = lastVideoKeyRef.current !== activeVideo.url;
+    const seqChanged = lastCommandSeqRef.current !== activeVideo.command_seq;
+
+    if (!urlChanged && !seqChanged) {
+      return;
+    }
+
+    lastVideoKeyRef.current = activeVideo.url;
+    lastCommandSeqRef.current = activeVideo.command_seq;
+
+    if (
+      activeVideo.seek_time === 0 ||
+      Math.abs(el.currentTime - activeVideo.seek_time) > 0.75
+    ) {
+      try {
+        el.currentTime = activeVideo.seek_time;
+      } catch {
+        // Ignore seek timing errors before metadata loads.
+      }
+    }
+
+    if (activeVideo.playback_status === "playing") {
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch((err: unknown) => {
+          if (
+            err &&
+            typeof err === "object" &&
+            "name" in err &&
+            err.name === "NotAllowedError"
+          ) {
+            el.muted = true;
+            void el.play().catch(() => undefined);
+          }
+        });
+      }
+    } else {
+      el.pause();
+    }
+  }, [activeVideo, isVideoEnded, preview, state.mode, state.slide_type]);
 
   const stageSizeClass = preview
     ? "relative w-full aspect-video overflow-hidden select-none [container-type:size]"
@@ -151,12 +300,54 @@ export function ProjectionStage({
     );
   }
 
-  // 2. Logo Standby Mode
-  if (state.mode === "logo" || (!slideContent && state.mode === "fullscreen")) {
+  // 2. Full-Screen Video Announcement Mode (transitions to Logo Standby onEnded)
+  if (
+    state.mode === "fullscreen" &&
+    state.slide_type === "video" &&
+    activeVideo &&
+    !isVideoEnded
+  ) {
+    return (
+      <div
+        data-testid="projection-stage"
+        data-projection-mode="fullscreen"
+        data-projection-slide-type="video"
+        className={`${stageSizeClass} flex items-center justify-center bg-black`}
+      >
+        <video
+          ref={videoRef}
+          src={activeVideo.url}
+          playsInline
+          preload="auto"
+          muted={preview ? true : activeVideo.muted}
+          onEnded={() => setEndedVideoKey(activeVideoKey)}
+          className="h-full w-full bg-black object-contain"
+        />
+
+        <QrOverlayCard
+          qrOverlay={state.qr_overlay}
+          mode={state.mode}
+          activeHymnNumber={state.active_hymn_number}
+          slideType={state.slide_type}
+          siteUrl={siteUrl}
+          preview={preview}
+        />
+      </div>
+    );
+  }
+
+  // 3. Logo Standby Mode (also triggered when video finishes or no active content)
+  const shouldShowLogoStandby =
+    state.mode === "logo" ||
+    isVideoEnded ||
+    (!slideContent && state.mode === "fullscreen");
+
+  if (shouldShowLogoStandby) {
     return (
       <div
         data-testid="projection-stage"
         data-projection-mode="logo"
+        data-video-ended={isVideoEnded ? "true" : undefined}
         className={`${stageSizeClass} flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_top,#122b54_0%,#0b1d3a_45%,#081428_100%)] px-[5cqw] py-[5cqh] text-center text-white`}
       >
         <div className="flex flex-col items-center gap-[2.4cqh]">
@@ -167,6 +358,7 @@ export function ProjectionStage({
               width={300}
               height={300}
               priority={!preview}
+              unoptimized
               className="size-full rounded-full object-contain"
             />
           </div>
@@ -198,6 +390,7 @@ export function ProjectionStage({
           qrOverlay={state.qr_overlay}
           mode={state.mode}
           activeHymnNumber={state.active_hymn_number}
+          slideType={state.slide_type}
           siteUrl={siteUrl}
           preview={preview}
         />
@@ -205,9 +398,35 @@ export function ProjectionStage({
     );
   }
 
-  // 3. Transparent Lower-Third Mode
+  // 4. Transparent Lower-Third Mode
   if (state.mode === "lower_third") {
     const isTransparentLive = !preview;
+
+    let lowerThirdHeaderLeft: string[] = [];
+    let lowerThirdBadge: string | null = null;
+    let lowerThirdLines: string[] = [];
+
+    if (slideContent?.kind === "hymn") {
+      lowerThirdHeaderLeft = [slideContent.headerLabel, slideContent.title];
+      lowerThirdBadge = slideContent.badge;
+      lowerThirdLines = slideContent.lines;
+    } else if (slideContent?.kind === "custom") {
+      lowerThirdHeaderLeft = [slideContent.kicker, slideContent.title].filter(
+        (v): v is string => Boolean(v)
+      );
+      lowerThirdBadge = slideContent.footerBadge;
+      lowerThirdLines =
+        slideContent.lines.length > 0
+          ? slideContent.lines
+          : slideContent.title
+            ? [slideContent.title]
+            : [];
+    } else if (slideContent?.kind === "notice") {
+      lowerThirdHeaderLeft = [slideContent.title].filter(Boolean);
+      lowerThirdBadge = slideContent.footerBadge;
+      lowerThirdLines = slideContent.lines;
+    }
+
     return (
       <div
         data-testid="projection-stage"
@@ -215,18 +434,30 @@ export function ProjectionStage({
         data-projection-transparent={isTransparentLive ? "true" : undefined}
         className={`${stageSizeClass} bg-transparent text-white`}
       >
-        {slideContent ? (
+        {slideContent &&
+        (slideContent.kind !== "custom" ||
+          slideContent.chromeStyle !== "image_only") &&
+        lowerThirdLines.length > 0 ? (
           <div className="absolute inset-x-[4cqw] bottom-[4cqh] flex max-h-[24cqh] flex-col justify-center rounded-[1cqw] border-t-[0.38cqw] border-[#c59b27] bg-[#081428]/92 px-[2.8cqw] py-[1.6cqh] shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-sm">
-            <div className="mb-[0.8cqh] flex items-center justify-between gap-4 text-[1.25cqw] font-bold tracking-[0.14em] uppercase">
-              <div className="flex items-center gap-[1cqw] text-[#f3e4b2]">
-                <span>{slideContent.headerLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span className="text-white/90">{slideContent.title}</span>
+            {lowerThirdHeaderLeft.length > 0 || lowerThirdBadge ? (
+              <div className="mb-[0.8cqh] flex items-center justify-between gap-4 text-[1.25cqw] font-bold tracking-[0.14em] uppercase">
+                <div className="flex min-w-0 items-center gap-[1cqw] text-[#f3e4b2]">
+                  {lowerThirdHeaderLeft.map((segment, index) => (
+                    <span
+                      key={`${segment}-${index}`}
+                      className={`truncate ${index > 0 ? "text-white/90" : ""}`}
+                    >
+                      {index > 0 ? `· ${segment}` : segment}
+                    </span>
+                  ))}
+                </div>
+                {lowerThirdBadge ? (
+                  <span className="shrink-0 rounded-full bg-[#c59b27] px-[1.1cqw] py-[0.25cqh] text-[1.05cqw] font-extrabold text-[#0b1d3a]">
+                    {lowerThirdBadge}
+                  </span>
+                ) : null}
               </div>
-              <span className="rounded-full bg-[#c59b27] px-[1.1cqw] py-[0.25cqh] text-[1.05cqw] font-extrabold text-[#0b1d3a]">
-                {slideContent.badge}
-              </span>
-            </div>
+            ) : null}
 
             <div
               ref={lyricsViewportRef}
@@ -239,7 +470,7 @@ export function ProjectionStage({
                 }}
                 className="w-full space-y-[0.35em] text-center leading-[1.24] font-extrabold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]"
               >
-                {slideContent.lines.map((line, idx) => (
+                {lowerThirdLines.map((line, idx) => (
                   <p key={idx} className="text-balance">
                     {line}
                   </p>
@@ -253,6 +484,7 @@ export function ProjectionStage({
           qrOverlay={state.qr_overlay}
           mode={state.mode}
           activeHymnNumber={state.active_hymn_number}
+          slideType={state.slide_type}
           siteUrl={siteUrl}
           preview={preview}
         />
@@ -260,7 +492,169 @@ export function ProjectionStage({
     );
   }
 
-  // 4. Full-Screen Branded Worship Mode
+  // 5. Full-Screen Order-of-Service Custom Slide Mode
+  if (slideContent?.kind === "custom") {
+    const bgConfig =
+      CUSTOM_SLIDE_BACKGROUND_PRESETS[slideContent.backgroundPreset] ??
+      CUSTOM_SLIDE_BACKGROUND_PRESETS.navy_classic;
+    const scrimAlpha = Math.min(85, Math.max(0, slideContent.scrimOpacity)) / 100;
+
+    return (
+      <div
+        data-testid="projection-stage"
+        data-projection-mode="fullscreen"
+        data-projection-slide-type="custom"
+        data-projection-chrome={slideContent.chromeStyle}
+        style={{ background: bgConfig.stageStyle }}
+        className={`${stageSizeClass} flex flex-col justify-between text-white ${
+          slideContent.chromeStyle === "image_only"
+            ? ""
+            : "px-[5cqw] py-[5cqh]"
+        }`}
+      >
+        {slideContent.backgroundImageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={slideContent.backgroundImageUrl}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 z-0 size-full object-cover"
+          />
+        ) : null}
+
+        {slideContent.backgroundImageUrl && scrimAlpha > 0 ? (
+          <div
+            aria-hidden="true"
+            style={{ backgroundColor: `rgba(8, 20, 40, ${scrimAlpha})` }}
+            className="absolute inset-0 z-0"
+          />
+        ) : null}
+
+        {slideContent.chromeStyle === "image_only" ? null : slideContent.chromeStyle ===
+          "branded_header" ? (
+          <>
+            <header className="relative z-10 flex h-[10cqh] shrink-0 items-center justify-between gap-[2cqw] border-b border-[#c59b27]/35 pb-[1.5cqh]">
+              <div className="flex min-w-0 items-center gap-[1.4cqw]">
+                <div className="inline-flex size-[6.2cqh] shrink-0 items-center justify-center rounded-full bg-white p-[0.45cqh] shadow-md">
+                  <Image
+                    src="/images/rccg-site-icon.png"
+                    alt="RCCG Logo"
+                    width={300}
+                    height={300}
+                    priority={!preview}
+                    unoptimized
+                    className="size-full rounded-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0">
+                  {slideContent.kicker ? (
+                    <span className="inline-block rounded-full bg-[#c59b27] px-[1.1cqw] py-[0.28cqh] text-[1.18cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
+                      {slideContent.kicker}
+                    </span>
+                  ) : null}
+                  <p className="truncate font-display text-[2.1cqw] font-bold text-[#f3e4b2]">
+                    RCCG Mount Zion Parish
+                  </p>
+                </div>
+              </div>
+
+              {slideContent.footerBadge ? (
+                <div className="shrink-0">
+                  <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c]/90 px-[1.6cqw] py-[0.7cqh] text-[1.35cqw] font-extrabold tracking-[0.12em] text-[#f3e4b2]">
+                    {slideContent.footerBadge}
+                  </span>
+                </div>
+              ) : null}
+            </header>
+
+            <div
+              ref={lyricsViewportRef}
+              className="relative z-10 flex min-h-0 flex-1 items-center justify-center py-[3cqh]"
+            >
+              <div
+                ref={lyricsContentRef}
+                className="w-full max-w-[88cqw] space-y-[2.2cqh] text-center drop-shadow-[0_3px_16px_rgba(0,0,0,0.72)]"
+              >
+                {slideContent.title ? (
+                  <h1 className="font-display text-[5cqw] leading-[1.12] font-bold text-white text-balance">
+                    {slideContent.title}
+                  </h1>
+                ) : null}
+                {slideContent.lines.length > 0 ? (
+                  <div
+                    style={{
+                      fontSize: `calc(${baseRem} * 0.78cqw * ${fitScale})`,
+                    }}
+                    className="space-y-[0.38em] leading-[1.3] font-bold text-white/95"
+                  >
+                    {slideContent.lines.map((line, idx) => (
+                      <p key={idx} className="text-balance">
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </>
+        ) : (
+          /* clean_banner: zero top chrome bar */
+          <div
+            ref={lyricsViewportRef}
+            className="relative z-10 flex min-h-0 flex-1 items-center justify-center"
+          >
+            <div
+              ref={lyricsContentRef}
+              className="w-full max-w-[88cqw] space-y-[2.4cqh] text-center drop-shadow-[0_4px_18px_rgba(0,0,0,0.78)]"
+            >
+              {slideContent.kicker ? (
+                <div>
+                  <span className="inline-block rounded-full border border-[#c59b27]/70 bg-[#0b1d3a]/80 px-[1.8cqw] py-[0.55cqh] text-[1.45cqw] font-extrabold tracking-[0.18em] text-[#f3e4b2] uppercase">
+                    {slideContent.kicker}
+                  </span>
+                </div>
+              ) : null}
+              {slideContent.title ? (
+                <h1 className="font-display text-[5.6cqw] leading-[1.1] font-bold tracking-tight text-white text-balance">
+                  {slideContent.title}
+                </h1>
+              ) : null}
+              {slideContent.lines.length > 0 ? (
+                <div
+                  style={{
+                    fontSize: `calc(${baseRem} * 0.78cqw * ${fitScale})`,
+                  }}
+                  className="space-y-[0.38em] leading-[1.3] font-bold text-white/95"
+                >
+                  {slideContent.lines.map((line, idx) => (
+                    <p key={idx} className="text-balance">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+              {slideContent.footerBadge ? (
+                <p className="pt-[0.8cqh] text-[1.85cqw] font-bold tracking-wider text-[#f3e4b2]">
+                  {slideContent.footerBadge}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        <QrOverlayCard
+          qrOverlay={state.qr_overlay}
+          mode={state.mode}
+          activeHymnNumber={state.active_hymn_number}
+          slideType={state.slide_type}
+          siteUrl={siteUrl}
+          preview={preview}
+        />
+      </div>
+    );
+  }
+
+  // 6. Full-Screen Branded Worship Mode (Hymn or legacy notice)
   return (
     <div
       data-testid="projection-stage"
@@ -277,29 +671,40 @@ export function ProjectionStage({
               width={300}
               height={300}
               priority={!preview}
+              unoptimized
               className="size-full rounded-full object-contain"
             />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-[0.9cqw]">
-              <span className="rounded-full bg-[#c59b27] px-[1cqw] py-[0.25cqh] text-[1.15cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
-                {slideContent?.headerLabel ?? "RCCG MZP"}
-              </span>
-              <span className="text-[1.1cqw] font-bold tracking-widest text-[#f3e4b2]/85 uppercase">
-                {slideContent?.languageLabel}
-              </span>
-            </div>
+            {slideContent?.kind === "hymn" ? (
+              <div className="flex items-center gap-[0.9cqw]">
+                <span className="rounded-full bg-[#c59b27] px-[1cqw] py-[0.25cqh] text-[1.15cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
+                  {slideContent.headerLabel}
+                </span>
+                <span className="text-[1.1cqw] font-bold tracking-widest text-[#f3e4b2]/85 uppercase">
+                  {slideContent.languageLabel}
+                </span>
+              </div>
+            ) : null}
             <p className="truncate font-display text-[2.3cqw] font-bold text-[#f3e4b2]">
               {slideContent?.title}
             </p>
           </div>
         </div>
 
-        <div className="shrink-0">
-          <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.7cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2] uppercase">
-            {slideContent?.badge}
-          </span>
-        </div>
+        {slideContent?.kind === "hymn" ? (
+          <div className="shrink-0">
+            <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.7cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2] uppercase">
+              {slideContent.badge}
+            </span>
+          </div>
+        ) : slideContent?.kind === "notice" && slideContent.footerBadge ? (
+          <div className="shrink-0">
+            <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.7cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2]">
+              {slideContent.footerBadge}
+            </span>
+          </div>
+        ) : null}
       </header>
 
       {/* Main Auto-Fitted Sanctuary Lyrics Stage */}
@@ -314,7 +719,7 @@ export function ProjectionStage({
           }}
           className="w-full max-w-[88cqw] space-y-[0.38em] text-center leading-[1.28] font-extrabold text-white drop-shadow-[0_3px_14px_rgba(0,0,0,0.6)]"
         >
-          {slideContent?.isTitleSlide ? (
+          {slideContent?.kind === "hymn" && slideContent.isTitleSlide ? (
             <div className="space-y-[2.2cqh]">
               <p className="text-[1.6cqw] font-bold tracking-[0.24em] text-[#f3e4b2] uppercase">
                 {slideContent.headerLabel}
@@ -335,9 +740,9 @@ export function ProjectionStage({
                   {line}
                 </p>
               ))}
-              {slideContent?.subtitle ? (
+              {slideContent?.kind === "notice" && slideContent.footerBadge ? (
                 <p className="pt-[1.2cqh] text-[1.8cqw] font-bold tracking-wider text-[#f3e4b2]">
-                  — {slideContent.subtitle}
+                  — {slideContent.footerBadge}
                 </p>
               ) : null}
             </>
@@ -349,6 +754,7 @@ export function ProjectionStage({
         qrOverlay={state.qr_overlay}
         mode={state.mode}
         activeHymnNumber={state.active_hymn_number}
+        slideType={state.slide_type}
         siteUrl={siteUrl}
         preview={preview}
       />

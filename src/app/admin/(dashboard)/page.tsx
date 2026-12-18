@@ -1,8 +1,13 @@
+import { AlertTriangle, HardDrive } from "lucide-react";
 import Link from "next/link";
 import { requireActiveAdmin } from "@/lib/auth/admin";
+import { mapProjectionRowToSnapshot } from "@/lib/projection/normalize";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import type { LiveProjectionStateRow } from "@/types/database";
 
 export const dynamic = "force-dynamic";
+
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
 export default async function AdminDashboardPage() {
   const admin = await requireActiveAdmin();
@@ -41,14 +46,33 @@ export default async function AdminDashboardPage() {
       .not("title_yo", "is", null),
     supabase
       .from("live_projection_state")
-      .select("mode, active_hymn_number")
+      .select("*")
       .eq("id", 1)
       .maybeSingle(),
   ]);
 
-  const projectionStatusLabel = projectionRes.data?.active_hymn_number
-    ? `Hymn #${projectionRes.data.active_hymn_number}`
-    : (projectionRes.data?.mode ?? "logo").toUpperCase();
+  const snapshot = mapProjectionRowToSnapshot(
+    (projectionRes.data as LiveProjectionStateRow | null) ?? null
+  );
+  const activeVideo = snapshot.video_announcement;
+  const videoMb = activeVideo
+    ? (activeVideo.size_bytes / (1024 * 1024)).toFixed(1)
+    : null;
+  const videoUploadedMs = activeVideo
+    ? Date.parse(activeVideo.uploaded_at)
+    : Number.NaN;
+  const isVideoUrgent =
+    Boolean(activeVideo) &&
+    Number.isFinite(videoUploadedMs) &&
+    Date.now() - videoUploadedMs >= SIX_HOURS_MS;
+
+  const projectionStatusLabel = snapshot.active_hymn_number
+    ? `Hymn #${snapshot.active_hymn_number}`
+    : snapshot.slide_type === "video" && activeVideo
+      ? "VIDEO LIVE"
+      : snapshot.slide_type === "custom"
+        ? "SERVICE SLIDE"
+        : snapshot.mode.toUpperCase();
 
   const cards = [
     {
@@ -112,6 +136,41 @@ export default async function AdminDashboardPage() {
         </p>
       </div>
 
+      {activeVideo && videoMb ? (
+        <div
+          role={isVideoUrgent ? "alert" : "status"}
+          data-testid="dashboard-video-cleanup-reminder"
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+            isVideoUrgent
+              ? "border-[#8b1e2d]/45 bg-[#8b1e2d]/10 text-[#721623]"
+              : "border-[#c59b27]/55 bg-[#f3e4b2]/45 text-[#5c4302]"
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {isVideoUrgent ? (
+              <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+            ) : (
+              <HardDrive aria-hidden="true" className="size-4 shrink-0" />
+            )}
+            <span>
+              <strong>
+                {isVideoUrgent
+                  ? "Past-Service Video Pending Cleanup:"
+                  : "Video Announcement Stored:"}
+              </strong>{" "}
+              {activeVideo.title} ({videoMb} MB). Delete after service in Live
+              Presenter.
+            </span>
+          </div>
+          <Link
+            href="/admin/presenter"
+            className="font-bold underline underline-offset-4"
+          >
+            Open Live Presenter
+          </Link>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <div
@@ -119,7 +178,20 @@ export default async function AdminDashboardPage() {
             className="flex flex-col justify-between rounded-xl border border-[#0b1d3a]/15 bg-white p-5 shadow-sm"
           >
             <div>
-              <p className="text-sm font-semibold text-[#475569]">{card.title}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-[#475569]">{card.title}</p>
+                {card.title === "Live Presenter" && activeVideo && videoMb ? (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                      isVideoUrgent
+                        ? "bg-[#8b1e2d] text-white"
+                        : "bg-[#f3e4b2] text-[#5c4302]"
+                    }`}
+                  >
+                    {videoMb} MB video pending cleanup
+                  </span>
+                ) : null}
+              </div>
               <p className="mt-2 text-3xl font-bold text-[#0b1d3a]">{card.count}</p>
               <p className="mt-1 text-xs text-[#64748b]">{card.note}</p>
             </div>

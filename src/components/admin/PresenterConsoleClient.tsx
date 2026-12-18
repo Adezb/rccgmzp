@@ -8,23 +8,34 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  Film,
   Keyboard,
   Languages,
+  Layers,
   ListMusic,
-  Megaphone,
   Monitor,
+  Music,
   Plus,
+  Power,
   QrCode,
   Radio,
   Search,
-  Sparkles,
   Trash2,
+  XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  EndOfServiceCleanupBanner,
+  formatBytesAsMb,
+} from "@/components/admin/presenter/EndOfServiceCleanupBanner";
+import { ServiceSlidesTab } from "@/components/admin/presenter/ServiceSlidesTab";
+import { VideoAnnouncementTab } from "@/components/admin/presenter/VideoAnnouncementTab";
 import { ProjectionStage } from "@/components/projection/ProjectionStage";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ModalDialog } from "@/components/ui/ModalDialog";
+import { useToast } from "@/components/ui/ToastRegion";
 import { normalizeSearchText, normalizeYorubaDisplay } from "@/lib/hymns/text";
 import {
   applyConflictedProjectionDiff,
@@ -34,14 +45,20 @@ import {
   resolveHymnLanguageContent,
   type ProjectionBroadcastPayload,
 } from "@/lib/projection/channel";
+import {
+  getNextCustomSlideId,
+  getPrevCustomSlideId,
+} from "@/lib/projection/slides";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type {
+  CustomSlide,
   FontScale,
   HymnPublicRecord,
   LiveProjectionSnapshot,
   ProjectionLanguage,
   ProjectionMode,
   QrOverlayType,
+  VideoAnnouncement,
 } from "@/types/database";
 
 interface PresenterConsoleClientProps {
@@ -52,6 +69,8 @@ interface PresenterConsoleClientProps {
   showProductionSecretReminder: boolean;
   siteUrl: string;
 }
+
+type WorkspaceTab = "hymns" | "slides" | "video";
 
 const QR_SEQUENCE: ReadonlyArray<QrOverlayType> = [
   "none",
@@ -67,6 +86,12 @@ function isEditableElement(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
+function getInitialWorkspaceTab(state: LiveProjectionSnapshot): WorkspaceTab {
+  if (state.slide_type === "custom") return "slides";
+  if (state.slide_type === "video") return "video";
+  return "hymns";
+}
+
 export function PresenterConsoleClient({
   initialState,
   hymns,
@@ -75,30 +100,23 @@ export function PresenterConsoleClient({
   showProductionSecretReminder,
   siteUrl,
 }: PresenterConsoleClientProps) {
+  const { showToast } = useToast();
   const [state, setState] = useState<LiveProjectionSnapshot>(initialState);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() =>
+    getInitialWorkspaceTab(initialState)
+  );
   const [searchQuery, setSearchQuery] = useState("");
-  const [noticeOpen, setNoticeOpen] = useState(
-    initialState.slide_type === "notice"
-  );
-  const [noticeHeading, setNoticeHeading] = useState(
-    initialState.custom_notice?.heading ?? "Welcome to RCCG Mount Zion Parish"
-  );
-  const [noticeBody, setNoticeBody] = useState(
-    initialState.custom_notice?.body ??
-      "The Lord is good and His mercy endures forever."
-  );
-  const [noticeReference, setNoticeReference] = useState(
-    initialState.custom_notice?.reference ?? "Psalm 136:1"
-  );
-  const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "offline">(
-    "connecting"
-  );
+  const [wsStatus, setWsStatus] = useState<
+    "connecting" | "connected" | "offline"
+  >("connecting");
   const [persistError, setPersistError] = useState<string | null>(null);
   const [conflictedChange, setConflictedChange] = useState<{
     base: LiveProjectionSnapshot;
     pending: LiveProjectionSnapshot;
   } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [mediaActionBusy, setMediaActionBusy] = useState(false);
+  const [confirmEndServiceOpen, setConfirmEndServiceOpen] = useState(false);
 
   const stateRef = useRef<LiveProjectionSnapshot>(initialState);
   const revisionRef = useRef<number>(initialState.revision);
@@ -107,6 +125,13 @@ export function PresenterConsoleClient({
   const channelRef = useRef<RealtimeChannel | null>(null);
   const persistTimerRef = useRef<number | null>(null);
   const latestPendingStateRef = useRef<LiveProjectionSnapshot | null>(null);
+  const persistInFlightRef = useRef<Promise<void> | null>(null);
+  const queuedPersistStateRef = useRef<LiveProjectionSnapshot | null>(null);
+  const tabRefs = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>({
+    hymns: null,
+    slides: null,
+    video: null,
+  });
 
   const hymnMap = useMemo(() => {
     const map = new Map<number, HymnPublicRecord>();
@@ -126,108 +151,179 @@ export function PresenterConsoleClient({
     return resolveHymnLanguageContent(activeHymn, state.language);
   }, [activeHymn, state.language]);
 
-  const flushPersist = useCallback(async (payloadState: LiveProjectionSnapshot) => {
-    try {
-      const response = await fetch("/api/admin/presenter/state", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: payloadState.mode,
-          active_hymn_number: payloadState.active_hymn_number,
-          language: payloadState.language,
-          slide_type: payloadState.slide_type,
-          stanza_index: payloadState.stanza_index,
-          custom_notice: payloadState.custom_notice,
-          qr_overlay: payloadState.qr_overlay,
-          font_scale: payloadState.font_scale,
-          queue: payloadState.queue,
-          revision: payloadState.revision,
-        }),
-        keepalive: true,
+  const broadcastState = useCallback(
+    (snapshot: LiveProjectionSnapshot) => {
+      if (!channelRef.current) return;
+      const targetHymn =
+        snapshot.active_hymn_number != null
+          ? hymnMap.get(snapshot.active_hymn_number) ?? null
+          : null;
+      const broadcastPayload: ProjectionBroadcastPayload = {
+        state: snapshot,
+        activeHymn: targetHymn,
+      };
+      void channelRef.current.send({
+        type: "broadcast",
+        event: PROJECTION_BROADCAST_EVENT,
+        payload: broadcastPayload,
       });
+    },
+    [hymnMap]
+  );
 
-      if (!response.ok) {
-        const json = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        setPersistError(json.error ?? "Failed to save projection state.");
-        return;
-      }
+  const sendPersistRequest = useCallback(
+    async (payloadState: LiveProjectionSnapshot): Promise<boolean> => {
+      try {
+        const response = await fetch("/api/admin/presenter/state", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: payloadState.mode,
+            active_hymn_number: payloadState.active_hymn_number,
+            language: payloadState.language,
+            slide_type: payloadState.slide_type,
+            stanza_index: payloadState.stanza_index,
+            custom_notice: payloadState.custom_notice,
+            custom_slides: payloadState.custom_slides,
+            active_custom_slide_id: payloadState.active_custom_slide_id,
+            video_announcement: payloadState.video_announcement,
+            qr_overlay: payloadState.qr_overlay,
+            font_scale: payloadState.font_scale,
+            queue: payloadState.queue,
+            revision: payloadState.revision,
+          }),
+          keepalive: true,
+        });
 
-      const json = (await response.json().catch(() => null)) as {
-        stale?: boolean;
-        state?: LiveProjectionSnapshot;
-        error?: string;
-      } | null;
-
-      if (!json || typeof json.stale !== "boolean") {
-        setPersistError("Unexpected response while saving projection state.");
-        return;
-      }
-
-      if (json.stale) {
-        if (json.state) {
-          if (
-            payloadState.revision < lastAckedRevisionRef.current &&
-            json.state.revision <= lastAckedRevisionRef.current
-          ) {
-            return;
-          }
-
-          const preserved =
-            latestPendingStateRef.current ??
-            (payloadState.revision < revisionRef.current
-              ? stateRef.current
-              : payloadState);
-
-          if (persistTimerRef.current !== null) {
-            window.clearTimeout(persistTimerRef.current);
-            persistTimerRef.current = null;
-          }
-          latestPendingStateRef.current = null;
-
-          const baseSnapshot = lastAckedStateRef.current;
-          lastAckedRevisionRef.current = Math.max(
-            lastAckedRevisionRef.current,
-            json.state.revision
-          );
-          lastAckedStateRef.current = json.state;
-          revisionRef.current = json.state.revision;
-          stateRef.current = json.state;
-          setState(json.state);
-          setConflictedChange((existing) =>
-            existing
-              ? {
-                  base: existing.base,
-                  pending: applyConflictedProjectionDiff(
-                    existing.pending,
-                    baseSnapshot,
-                    preserved
-                  ),
-                }
-              : { base: baseSnapshot, pending: preserved }
-          );
-          setPersistError(
-            `Projection updated by another session (Rev #${json.state.revision}). Synced to live state; your pending change is preserved below.`
-          );
-        } else {
-          setPersistError("Projection state conflict detected; reload to sync.");
+        if (!response.ok) {
+          const json = (await response.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          queuedPersistStateRef.current = null;
+          setPersistError(json.error ?? "Failed to save projection state.");
+          return false;
         }
+
+        const json = (await response.json().catch(() => null)) as {
+          stale?: boolean;
+          state?: LiveProjectionSnapshot;
+          error?: string;
+        } | null;
+
+        if (!json || typeof json.stale !== "boolean") {
+          queuedPersistStateRef.current = null;
+          setPersistError("Unexpected response while saving projection state.");
+          return false;
+        }
+
+        if (json.stale) {
+          if (json.state) {
+            if (
+              payloadState.revision < lastAckedRevisionRef.current &&
+              json.state.revision <= lastAckedRevisionRef.current
+            ) {
+              return true;
+            }
+
+            const preserved =
+              queuedPersistStateRef.current ??
+              latestPendingStateRef.current ??
+              (payloadState.revision < revisionRef.current
+                ? stateRef.current
+                : payloadState);
+
+            if (persistTimerRef.current !== null) {
+              window.clearTimeout(persistTimerRef.current);
+              persistTimerRef.current = null;
+            }
+            latestPendingStateRef.current = null;
+            queuedPersistStateRef.current = null;
+
+            const baseSnapshot = lastAckedStateRef.current;
+            lastAckedRevisionRef.current = Math.max(
+              lastAckedRevisionRef.current,
+              json.state.revision
+            );
+            lastAckedStateRef.current = json.state;
+            revisionRef.current = json.state.revision;
+            stateRef.current = json.state;
+            setState(json.state);
+            setConflictedChange((existing) =>
+              existing
+                ? {
+                    base: existing.base,
+                    pending: applyConflictedProjectionDiff(
+                      existing.pending,
+                      baseSnapshot,
+                      preserved
+                    ),
+                  }
+                : { base: baseSnapshot, pending: preserved }
+            );
+            setPersistError(
+              `Projection updated by another session (Rev #${json.state.revision}). Synced to live state; your pending change is preserved below.`
+            );
+          } else {
+            queuedPersistStateRef.current = null;
+            setPersistError(
+              "Projection state conflict detected; reload to sync."
+            );
+          }
+          return false;
+        }
+
+        const ackRevision = json.state?.revision ?? payloadState.revision;
+        if (ackRevision >= lastAckedRevisionRef.current) {
+          lastAckedRevisionRef.current = ackRevision;
+          lastAckedStateRef.current = json.state ?? payloadState;
+        }
+        if (payloadState.revision >= revisionRef.current) {
+          setPersistError(null);
+        }
+        return true;
+      } catch {
+        queuedPersistStateRef.current = null;
+        setPersistError("Network issue saving projection state.");
+        return false;
+      }
+    },
+    []
+  );
+
+  const flushPersist = useCallback(
+    async (payloadState: LiveProjectionSnapshot) => {
+      if (
+        !queuedPersistStateRef.current ||
+        payloadState.revision >= queuedPersistStateRef.current.revision
+      ) {
+        queuedPersistStateRef.current = payloadState;
+      }
+
+      if (persistInFlightRef.current) {
+        await persistInFlightRef.current;
         return;
       }
 
-      const ackRevision = json.state?.revision ?? payloadState.revision;
-      if (ackRevision >= lastAckedRevisionRef.current) {
-        lastAckedRevisionRef.current = ackRevision;
-        lastAckedStateRef.current = json.state ?? payloadState;
-      }
-      if (payloadState.revision >= revisionRef.current) {
-        setPersistError(null);
-      }
-    } catch {
-      setPersistError("Network issue saving projection state.");
-    }
-  }, []);
+      const loopPromise = (async () => {
+        try {
+          while (queuedPersistStateRef.current) {
+            const nextToSend = queuedPersistStateRef.current;
+            queuedPersistStateRef.current = null;
+            const ok = await sendPersistRequest(nextToSend);
+            if (!ok) {
+              break;
+            }
+          }
+        } finally {
+          persistInFlightRef.current = null;
+        }
+      })();
+
+      persistInFlightRef.current = loopPromise;
+      await loopPromise;
+    },
+    [sendPersistRequest]
+  );
 
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
@@ -277,24 +373,7 @@ export function PresenterConsoleClient({
 
       stateRef.current = updated;
       setState(updated);
-
-      const targetHymn =
-        updated.active_hymn_number != null
-          ? hymnMap.get(updated.active_hymn_number) ?? null
-          : null;
-
-      const broadcastPayload: ProjectionBroadcastPayload = {
-        state: updated,
-        activeHymn: targetHymn,
-      };
-
-      if (channelRef.current) {
-        void channelRef.current.send({
-          type: "broadcast",
-          event: PROJECTION_BROADCAST_EVENT,
-          payload: broadcastPayload,
-        });
-      }
+      broadcastState(updated);
 
       latestPendingStateRef.current = updated;
       if (persistTimerRef.current !== null) {
@@ -316,11 +395,32 @@ export function PresenterConsoleClient({
         }, 150);
       }
     },
-    [flushPersist, hymnMap]
+    [broadcastState, flushPersist]
   );
 
   const handleNextSlide = useCallback(() => {
     const current = stateRef.current;
+    if (
+      current.slide_type === "custom" &&
+      current.custom_slides.length > 0
+    ) {
+      const nextId = getNextCustomSlideId(
+        current.custom_slides,
+        current.active_custom_slide_id
+      );
+      if (!nextId) return;
+      commitStateChange((prev) => ({
+        ...prev,
+        slide_type: "custom",
+        active_custom_slide_id: nextId,
+        mode:
+          prev.mode === "logo" || prev.mode === "blank"
+            ? "fullscreen"
+            : prev.mode,
+      }));
+      return;
+    }
+
     const hymn =
       current.active_hymn_number != null
         ? hymnMap.get(current.active_hymn_number) ?? null
@@ -347,6 +447,23 @@ export function PresenterConsoleClient({
 
   const handlePrevSlide = useCallback(() => {
     const current = stateRef.current;
+    if (
+      current.slide_type === "custom" &&
+      current.custom_slides.length > 0
+    ) {
+      const prevId = getPrevCustomSlideId(
+        current.custom_slides,
+        current.active_custom_slide_id
+      );
+      if (!prevId) return;
+      commitStateChange((prev) => ({
+        ...prev,
+        slide_type: "custom",
+        active_custom_slide_id: prevId,
+      }));
+      return;
+    }
+
     const hymn =
       current.active_hymn_number != null
         ? hymnMap.get(current.active_hymn_number) ?? null
@@ -393,6 +510,13 @@ export function PresenterConsoleClient({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isEditableElement(event.target)) return;
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.getAttribute("role") === "tab" &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        return;
+      }
 
       const key = event.key;
       if (key === "ArrowRight" || key === " ") {
@@ -453,6 +577,7 @@ export function PresenterConsoleClient({
   }, [hymns, searchQuery]);
 
   function loadHymnLive(hymnNumber: number) {
+    setActiveTab("hymns");
     commitStateChange(
       (prev) => ({
         ...prev,
@@ -466,6 +591,22 @@ export function PresenterConsoleClient({
       }),
       true
     );
+  }
+
+  function handleClearHymn() {
+    commitStateChange((prev) => {
+      const wasHymnSlide =
+        prev.slide_type === "title" ||
+        prev.slide_type === "stanza" ||
+        prev.slide_type === "chorus";
+      return {
+        ...prev,
+        active_hymn_number: null,
+        stanza_index: 0,
+        slide_type: wasHymnSlide ? "title" : prev.slide_type,
+        mode: wasHymnSlide ? "logo" : prev.mode,
+      };
+    }, true);
   }
 
   function addToQueue(hymnNumber: number) {
@@ -502,21 +643,36 @@ export function PresenterConsoleClient({
     );
   }
 
-  function projectCustomNotice(event: React.FormEvent) {
-    event.preventDefault();
-    const heading = noticeHeading.trim();
-    const body = noticeBody.trim();
-    if (!heading || !body) return;
+  function handleSaveCustomSlides(
+    nextSlides: CustomSlide[],
+    projectSlideId?: string | null
+  ) {
+    commitStateChange((prev) => {
+      if (projectSlideId) {
+        return {
+          ...prev,
+          custom_slides: nextSlides,
+          slide_type: "custom",
+          active_custom_slide_id: projectSlideId,
+          mode:
+            prev.mode === "logo" || prev.mode === "blank"
+              ? "fullscreen"
+              : prev.mode,
+        };
+      }
+      return {
+        ...prev,
+        custom_slides: nextSlides,
+      };
+    }, true);
+  }
 
+  function handleProjectCustomSlide(slideId: string) {
     commitStateChange(
       (prev) => ({
         ...prev,
-        slide_type: "notice",
-        custom_notice: {
-          heading,
-          body,
-          reference: noticeReference.trim() || null,
-        },
+        slide_type: "custom",
+        active_custom_slide_id: slideId,
         mode:
           prev.mode === "logo" || prev.mode === "blank"
             ? "fullscreen"
@@ -524,6 +680,126 @@ export function PresenterConsoleClient({
       }),
       true
     );
+  }
+
+  function handleDeleteCustomSlide(slideId: string) {
+    commitStateChange((prev) => {
+      const idx = prev.custom_slides.findIndex((s) => s.id === slideId);
+      const nextSlides = prev.custom_slides.filter((s) => s.id !== slideId);
+      const wasActive =
+        prev.slide_type === "custom" && prev.active_custom_slide_id === slideId;
+
+      if (!wasActive) {
+        return {
+          ...prev,
+          custom_slides: nextSlides,
+          active_custom_slide_id:
+            prev.active_custom_slide_id === slideId
+              ? nextSlides[0]?.id ?? null
+              : prev.active_custom_slide_id,
+        };
+      }
+
+      const fallbackSlide =
+        nextSlides[Math.min(idx, Math.max(0, nextSlides.length - 1))] ?? null;
+
+      if (fallbackSlide) {
+        return {
+          ...prev,
+          custom_slides: nextSlides,
+          active_custom_slide_id: fallbackSlide.id,
+        };
+      }
+
+      return {
+        ...prev,
+        custom_slides: nextSlides,
+        active_custom_slide_id: null,
+        slide_type: "title",
+        mode: "logo",
+      };
+    }, true);
+  }
+
+  function handleCommitVideo(nextVideo: VideoAnnouncement, goLive: boolean) {
+    commitStateChange(
+      (prev) => ({
+        ...prev,
+        video_announcement: nextVideo,
+        ...(goLive
+          ? {
+              mode: "fullscreen" as const,
+              slide_type: "video" as const,
+            }
+          : {}),
+      }),
+      true
+    );
+  }
+
+  async function runMediaCleanup(action: "delete_video" | "end_service_reset") {
+    setMediaActionBusy(true);
+    setPersistError(null);
+
+    try {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      latestPendingStateRef.current = null;
+      queuedPersistStateRef.current = null;
+      if (persistInFlightRef.current) {
+        await persistInFlightRef.current;
+      }
+
+      const response = await fetch("/api/admin/presenter/media", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+
+      const json = (await response.json().catch(() => ({}))) as {
+        state?: LiveProjectionSnapshot;
+        deletedCount?: number;
+        freedBytes?: number;
+        error?: string;
+      };
+
+      if (!response.ok || !json.state) {
+        setPersistError(json.error ?? "Failed to clean up projection media.");
+        showToast({
+          tone: "error",
+          title: "Cleanup failed",
+          description: json.error ?? "Could not delete projection media.",
+        });
+        return;
+      }
+
+      revisionRef.current = json.state.revision;
+      lastAckedRevisionRef.current = json.state.revision;
+      lastAckedStateRef.current = json.state;
+      stateRef.current = json.state;
+      setState(json.state);
+      broadcastState(json.state);
+
+      const freedLabel =
+        json.freedBytes && json.freedBytes > 0
+          ? `${formatBytesAsMb(json.freedBytes)} MB storage freed.`
+          : "Sanctuary screen returned to Logo standby.";
+
+      showToast({
+        tone: "success",
+        title:
+          action === "end_service_reset"
+            ? "Service ended & media cleared"
+            : "Video announcement deleted",
+        description: freedLabel,
+      });
+    } catch {
+      setPersistError("Network error while clearing projection media.");
+    } finally {
+      setMediaActionBusy(false);
+    }
   }
 
   async function handleCopyObsUrl() {
@@ -540,6 +816,70 @@ export function PresenterConsoleClient({
     }
   }
 
+  const isStageLive = state.mode !== "logo" && state.mode !== "blank";
+  const isHymnLive =
+    isStageLive &&
+    Boolean(activeHymn) &&
+    (state.slide_type === "title" ||
+      state.slide_type === "stanza" ||
+      state.slide_type === "chorus");
+  const isCustomSlideLive = isStageLive && state.slide_type === "custom";
+  const isVideoLive =
+    state.mode === "fullscreen" &&
+    state.slide_type === "video" &&
+    Boolean(state.video_announcement);
+
+  const WORKSPACE_TABS: ReadonlyArray<{
+    id: WorkspaceTab;
+    label: string;
+    icon: typeof Music;
+    isLive: boolean;
+    countBadge?: number;
+  }> = [
+    {
+      id: "hymns",
+      label: "Hymn Slides",
+      icon: Music,
+      isLive: isHymnLive,
+    },
+    {
+      id: "slides",
+      label: "Service Slides",
+      icon: Layers,
+      isLive: isCustomSlideLive,
+      countBadge: state.custom_slides.length,
+    },
+    {
+      id: "video",
+      label: "Video News",
+      icon: Film,
+      isLive: isVideoLive,
+    },
+  ];
+
+  function handleTabKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number
+  ) {
+    const order: WorkspaceTab[] = ["hymns", "slides", "video"];
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % order.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + order.length) % order.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = order.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const targetId = order[nextIndex];
+    if (!targetId) return;
+    setActiveTab(targetId);
+    tabRefs.current[targetId]?.focus();
+  }
+
   return (
     <div className="space-y-5">
       {showProductionSecretReminder ? (
@@ -551,6 +891,15 @@ export function PresenterConsoleClient({
           <code>PROJECTION_CHANNEL_SECRET</code> in Vercel environment variables
           to restrict OBS Broadcast topics with a private URL key.
         </div>
+      ) : null}
+
+      {state.video_announcement ? (
+        <EndOfServiceCleanupBanner
+          video={state.video_announcement}
+          busy={mediaActionBusy}
+          onDeleteVideo={() => runMediaCleanup("delete_video")}
+          onRequestEndService={() => setConfirmEndServiceOpen(true)}
+        />
       ) : null}
 
       {persistError || conflictedChange ? (
@@ -853,7 +1202,10 @@ export function PresenterConsoleClient({
                             aria-label={`Move Hymn #${num} down`}
                             className="inline-flex size-7 items-center justify-center rounded border border-current/20 disabled:opacity-30"
                           >
-                            <ArrowDown aria-hidden="true" className="size-3.5" />
+                            <ArrowDown
+                              aria-hidden="true"
+                              className="size-3.5"
+                            />
                           </button>
                           <button
                             type="button"
@@ -931,128 +1283,127 @@ export function PresenterConsoleClient({
           </Card>
         </div>
 
-        {/* Center Column: Slide Deck Grid & Custom Notice */}
+        {/* Center Column: Tabbed Workspace (Hymn Slides | Service Slides | Video News) */}
         <div className="space-y-4">
           <Card className="space-y-4 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-2xl font-bold text-[#0b1d3a]">
-                  {activeHymn
-                    ? `Hymn #${activeHymn.hymn_number} — ${resolvedContent?.title ?? activeHymn.title_en}`
-                    : "No Active Hymn Selected"}
-                </h2>
-                {resolvedContent?.fallbackToEnglish ? (
-                  <p className="mt-1 text-xs font-semibold text-[#9a7209]">
-                    Yorùbá lyrics not yet added for Hymn #
-                    {activeHymn?.hymn_number} — displaying English safely on
-                    sanctuary screens.
-                  </p>
-                ) : null}
-              </div>
-
-              {activeHymn ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    onClick={handlePrevSlide}
-                    className="min-h-10 px-3 text-xs"
-                  >
-                    ← Prev
-                  </Button>
-                  <Button
-                    variant="gold"
-                    size="md"
-                    onClick={handleNextSlide}
-                    className="min-h-10 px-3 text-xs"
-                  >
-                    Next →
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-
-            {activeHymn && resolvedContent ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {/* Title Slide Card */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    commitStateChange((prev) => ({
-                      ...prev,
-                      slide_type: "title",
-                      stanza_index: 0,
-                      mode:
-                        prev.mode === "logo" || prev.mode === "blank"
-                          ? "fullscreen"
-                          : prev.mode,
-                    }))
-                  }
-                  className={`rounded-xl border p-4 text-start transition ${
-                    state.slide_type === "title"
-                      ? "border-[#c59b27] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
-                      : "border-[#0b1d3a]/15 bg-[#faf9f6] text-[#0b1d3a] hover:border-[#0b1d3a]/40"
-                  }`}
-                >
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-bold tracking-wider uppercase">
-                      Title Slide
-                    </span>
-                    {state.slide_type === "title" ? (
-                      <Badge tone="gold">ON AIR</Badge>
-                    ) : null}
-                  </div>
-                  <p className="font-display text-lg font-bold">
-                    {resolvedContent.effectiveLanguage === "yo"
-                      ? normalizeYorubaDisplay(resolvedContent.title)
-                      : resolvedContent.title}
-                  </p>
-                </button>
-
-                {/* Chorus Card */}
-                {resolvedContent.chorus && resolvedContent.chorus.length > 0 ? (
+            <div
+              role="tablist"
+              aria-label="Presenter workspace sections"
+              className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#0b1d3a]/15 bg-[#faf9f6] p-1"
+            >
+              {WORKSPACE_TABS.map((tab, idx) => {
+                const Icon = tab.icon;
+                const selected = activeTab === tab.id;
+                return (
                   <button
+                    key={tab.id}
+                    ref={(el) => {
+                      tabRefs.current[tab.id] = el;
+                    }}
+                    id={`presenter-tab-${tab.id}`}
+                    role="tab"
                     type="button"
-                    onClick={handleJumpChorus}
-                    className={`rounded-xl border p-4 text-start transition ${
-                      state.slide_type === "chorus"
-                        ? "border-[#c59b27] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
-                        : "border-[#c59b27]/40 bg-[#f3e4b2]/25 text-[#0b1d3a] hover:border-[#c59b27]"
+                    aria-selected={selected}
+                    aria-controls={`presenter-panel-${tab.id}`}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => setActiveTab(tab.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                    className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold transition sm:text-sm ${
+                      selected
+                        ? "bg-[#0b1d3a] text-[#f3e4b2] shadow-xs"
+                        : "text-[#0b1d3a] hover:bg-white"
                     }`}
                   >
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <span className="text-xs font-bold tracking-wider uppercase">
-                        Chorus (C)
+                    <Icon aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="truncate">{tab.label}</span>
+                    {typeof tab.countBadge === "number" &&
+                    tab.countBadge > 0 ? (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                          selected
+                            ? "bg-[#c59b27] text-[#0b1d3a]"
+                            : "bg-[#0b1d3a]/10 text-[#0b1d3a]"
+                        }`}
+                      >
+                        {tab.countBadge}
                       </span>
-                      {state.slide_type === "chorus" ? (
-                        <Badge tone="gold">ON AIR</Badge>
-                      ) : null}
-                    </div>
-                    <div className="space-y-0.5 text-xs leading-snug font-semibold">
-                      {resolvedContent.chorus.map((line, i) => (
-                        <p key={i}>
-                          {resolvedContent.effectiveLanguage === "yo"
-                            ? normalizeYorubaDisplay(line)
-                            : line}
-                        </p>
-                      ))}
-                    </div>
+                    ) : null}
+                    {tab.isLive ? (
+                      <span
+                        aria-label="On air"
+                        title="Currently live on OBS"
+                        className="size-2 shrink-0 rounded-full bg-[#c59b27] ring-2 ring-[#f3e4b2]"
+                      />
+                    ) : null}
                   </button>
-                ) : null}
+                );
+              })}
+            </div>
 
-                {/* Stanza Cards */}
-                {resolvedContent.stanzas.map((stanza, idx) => {
-                  const isLive =
-                    state.slide_type === "stanza" && state.stanza_index === idx;
-                  return (
+            {activeTab === "hymns" ? (
+              <div
+                id="presenter-panel-hymns"
+                role="tabpanel"
+                aria-labelledby="presenter-tab-hymns"
+                className="space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold text-[#0b1d3a]">
+                      {activeHymn
+                        ? `Hymn #${activeHymn.hymn_number} — ${resolvedContent?.title ?? activeHymn.title_en}`
+                        : "No Active Hymn Selected"}
+                    </h2>
+                    {resolvedContent?.fallbackToEnglish ? (
+                      <p className="mt-1 text-xs font-semibold text-[#9a7209]">
+                        Yorùbá lyrics not yet added for Hymn #
+                        {activeHymn?.hymn_number} — displaying English safely on
+                        sanctuary screens.
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {activeHymn ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        onClick={handleClearHymn}
+                        className="min-h-10 px-3 text-xs text-[#8b1e2d]"
+                      >
+                        <XCircle aria-hidden="true" className="size-3.5" />
+                        <span>Clear Hymn</span>
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        onClick={handlePrevSlide}
+                        className="min-h-10 px-3 text-xs"
+                      >
+                        ← Prev
+                      </Button>
+                      <Button
+                        variant="gold"
+                        size="md"
+                        onClick={handleNextSlide}
+                        className="min-h-10 px-3 text-xs"
+                      >
+                        Next →
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {activeHymn && resolvedContent ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {/* Title Slide Card */}
                     <button
-                      key={stanza.number}
                       type="button"
                       onClick={() =>
                         commitStateChange((prev) => ({
                           ...prev,
-                          slide_type: "stanza",
-                          stanza_index: idx,
+                          slide_type: "title",
+                          stanza_index: 0,
                           mode:
                             prev.mode === "logo" || prev.mode === "blank"
                               ? "fullscreen"
@@ -1060,122 +1411,149 @@ export function PresenterConsoleClient({
                         }))
                       }
                       className={`rounded-xl border p-4 text-start transition ${
-                        isLive
+                        state.slide_type === "title"
                           ? "border-[#c59b27] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
-                          : "border-[#0b1d3a]/15 bg-white text-[#0b1d3a] hover:border-[#0b1d3a]/40"
+                          : "border-[#0b1d3a]/15 bg-[#faf9f6] text-[#0b1d3a] hover:border-[#0b1d3a]/40"
                       }`}
                     >
                       <div className="mb-1.5 flex items-center justify-between">
                         <span className="text-xs font-bold tracking-wider uppercase">
-                          Verse {stanza.number}
+                          Title Slide
                         </span>
-                        {isLive ? <Badge tone="gold">ON AIR</Badge> : null}
+                        {state.slide_type === "title" ? (
+                          <Badge tone="gold">ON AIR</Badge>
+                        ) : null}
                       </div>
-                      <div className="space-y-0.5 text-xs leading-snug font-medium">
-                        {stanza.lines.map((line, i) => (
-                          <p key={i}>
-                            {resolvedContent.effectiveLanguage === "yo"
-                              ? normalizeYorubaDisplay(line)
-                              : line}
-                          </p>
-                        ))}
-                      </div>
+                      <p className="font-display text-lg font-bold">
+                        {resolvedContent.effectiveLanguage === "yo"
+                          ? normalizeYorubaDisplay(resolvedContent.title)
+                          : resolvedContent.title}
+                      </p>
                     </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-[#0b1d3a]/25 bg-[#faf9f6] p-8 text-center text-sm text-[#475569]">
-                Pick a hymn from the <strong>Sunday Queue</strong> or{" "}
-                <strong>Find Hymn</strong> panel on the left to start live
-                projection.
-              </div>
-            )}
-          </Card>
 
-          {/* Collapsible Custom Notice / Scripture Slide */}
-          <Card className="p-4">
-            <button
-              type="button"
-              onClick={() => setNoticeOpen((prev) => !prev)}
-              aria-expanded={noticeOpen}
-              className="flex w-full items-center justify-between text-start"
-            >
-              <span className="flex items-center gap-2 font-display text-xl font-bold text-[#0b1d3a]">
-                <Megaphone
-                  aria-hidden="true"
-                  className="size-5 text-[#9a7209]"
+                    {/* Chorus Card */}
+                    {resolvedContent.chorus &&
+                    resolvedContent.chorus.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleJumpChorus}
+                        className={`rounded-xl border p-4 text-start transition ${
+                          state.slide_type === "chorus"
+                            ? "border-[#c59b27] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
+                            : "border-[#c59b27]/40 bg-[#f3e4b2]/25 text-[#0b1d3a] hover:border-[#c59b27]"
+                        }`}
+                      >
+                        <div className="mb-1.5 flex items-center justify-between">
+                          <span className="text-xs font-bold tracking-wider uppercase">
+                            Chorus (C)
+                          </span>
+                          {state.slide_type === "chorus" ? (
+                            <Badge tone="gold">ON AIR</Badge>
+                          ) : null}
+                        </div>
+                        <div className="space-y-0.5 text-xs leading-snug font-semibold">
+                          {resolvedContent.chorus.map((line, i) => (
+                            <p key={i}>
+                              {resolvedContent.effectiveLanguage === "yo"
+                                ? normalizeYorubaDisplay(line)
+                                : line}
+                            </p>
+                          ))}
+                        </div>
+                      </button>
+                    ) : null}
+
+                    {/* Stanza Cards */}
+                    {resolvedContent.stanzas.map((stanza, idx) => {
+                      const isLive =
+                        state.slide_type === "stanza" &&
+                        state.stanza_index === idx;
+                      return (
+                        <button
+                          key={stanza.number}
+                          type="button"
+                          onClick={() =>
+                            commitStateChange((prev) => ({
+                              ...prev,
+                              slide_type: "stanza",
+                              stanza_index: idx,
+                              mode:
+                                prev.mode === "logo" || prev.mode === "blank"
+                                  ? "fullscreen"
+                                  : prev.mode,
+                            }))
+                          }
+                          className={`rounded-xl border p-4 text-start transition ${
+                            isLive
+                              ? "border-[#c59b27] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
+                              : "border-[#0b1d3a]/15 bg-white text-[#0b1d3a] hover:border-[#0b1d3a]/40"
+                          }`}
+                        >
+                          <div className="mb-1.5 flex items-center justify-between">
+                            <span className="text-xs font-bold tracking-wider uppercase">
+                              Verse {stanza.number}
+                            </span>
+                            {isLive ? <Badge tone="gold">ON AIR</Badge> : null}
+                          </div>
+                          <div className="space-y-0.5 text-xs leading-snug font-medium">
+                            {stanza.lines.map((line, i) => (
+                              <p key={i}>
+                                {resolvedContent.effectiveLanguage === "yo"
+                                  ? normalizeYorubaDisplay(line)
+                                  : line}
+                              </p>
+                            ))}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[#0b1d3a]/25 bg-[#faf9f6] p-8 text-center text-sm text-[#475569]">
+                    Pick a hymn from the <strong>Sunday Queue</strong> or{" "}
+                    <strong>Find Hymn</strong> panel on the left to start live
+                    projection.
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {activeTab === "slides" ? (
+              <div
+                id="presenter-panel-slides"
+                role="tabpanel"
+                aria-labelledby="presenter-tab-slides"
+              >
+                <ServiceSlidesTab
+                  slides={state.custom_slides}
+                  activeSlideId={state.active_custom_slide_id}
+                  isCustomSlideLive={isCustomSlideLive}
+                  onSaveSlides={handleSaveCustomSlides}
+                  onProjectSlide={handleProjectCustomSlide}
+                  onDeleteSlide={handleDeleteCustomSlide}
                 />
-                <span>Custom Notice / Scripture Slide</span>
-              </span>
-              <span className="text-xs font-semibold text-[#16325c]">
-                {noticeOpen ? "Hide" : "Expand"}
-              </span>
-            </button>
+              </div>
+            ) : null}
 
-            {noticeOpen ? (
-              <form onSubmit={projectCustomNotice} className="mt-4 space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="notice-heading"
-                      className="text-xs font-semibold text-[#0b1d3a]"
-                    >
-                      Heading
-                    </label>
-                    <input
-                      id="notice-heading"
-                      type="text"
-                      required
-                      value={noticeHeading}
-                      onChange={(e) => setNoticeHeading(e.target.value)}
-                      className="min-h-10 w-full rounded-lg border border-[#475569] bg-white px-3 py-1.5 text-sm text-[#0b1d3a]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="notice-ref"
-                      className="text-xs font-semibold text-[#0b1d3a]"
-                    >
-                      Reference / Subtitle (Optional)
-                    </label>
-                    <input
-                      id="notice-ref"
-                      type="text"
-                      value={noticeReference}
-                      onChange={(e) => setNoticeReference(e.target.value)}
-                      className="min-h-10 w-full rounded-lg border border-[#475569] bg-white px-3 py-1.5 text-sm text-[#0b1d3a]"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="notice-body"
-                    className="text-xs font-semibold text-[#0b1d3a]"
-                  >
-                    Body Text
-                  </label>
-                  <textarea
-                    id="notice-body"
-                    rows={3}
-                    required
-                    value={noticeBody}
-                    onChange={(e) => setNoticeBody(e.target.value)}
-                    className="w-full rounded-lg border border-[#475569] bg-white px-3 py-2 text-sm text-[#0b1d3a]"
-                  />
-                </div>
-
-                <Button type="submit" variant="primary" size="md">
-                  <Sparkles aria-hidden="true" className="size-4" />
-                  <span>Project Notice</span>
-                </Button>
-              </form>
+            {activeTab === "video" ? (
+              <div
+                id="presenter-panel-video"
+                role="tabpanel"
+                aria-labelledby="presenter-tab-video"
+              >
+                <VideoAnnouncementTab
+                  video={state.video_announcement}
+                  isVideoLive={isVideoLive}
+                  busy={mediaActionBusy}
+                  onCommitVideo={handleCommitVideo}
+                  onDeleteVideo={() => runMediaCleanup("delete_video")}
+                />
+              </div>
             ) : null}
           </Card>
         </div>
 
-        {/* Right Column: Live Preview Mirror & Hotkeys */}
+        {/* Right Column: Live Preview Mirror, End Service & Hotkeys */}
         <div className="space-y-4">
           <Card className="space-y-3 p-4">
             <div className="flex items-center justify-between">
@@ -1211,8 +1589,21 @@ export function PresenterConsoleClient({
             <p className="text-[11px] leading-snug text-[#475569]">
               {state.mode === "lower_third"
                 ? "Checkerboard indicates transparent alpha channel for OBS Browser Source camera overlays."
-                : "Exact 16:9 sanctuary screen mirror."}
+                : "Exact 16:9 sanctuary screen mirror (always muted locally to prevent echo)."}
             </p>
+
+            <div className="border-t border-[#0b1d3a]/10 pt-3">
+              <Button
+                variant="danger"
+                size="md"
+                disabled={mediaActionBusy}
+                onClick={() => setConfirmEndServiceOpen(true)}
+                className="min-h-10 w-full text-xs"
+              >
+                <Power aria-hidden="true" className="size-3.5" />
+                <span>End Service &amp; Clear Media</span>
+              </Button>
+            </div>
           </Card>
 
           <Card tinted className="space-y-2.5 p-4">
@@ -1257,6 +1648,57 @@ export function PresenterConsoleClient({
           </Card>
         </div>
       </div>
+
+      <ModalDialog
+        open={confirmEndServiceOpen}
+        onOpenChange={setConfirmEndServiceOpen}
+        title="End Service & Clear Projection Media"
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4 text-sm text-[#475569]">
+          <p className="leading-relaxed text-[#0b1d3a]">
+            This will safely conclude live projection by:
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed">
+            <li>
+              Deleting any uploaded announcement video from{" "}
+              <code>projection-media</code> storage to free space.
+            </li>
+            <li>Clearing the active hymn and QR overlay.</li>
+            <li>
+              Returning the sanctuary OBS screen to{" "}
+              <strong>Mount Zion Logo</strong> standby.
+            </li>
+          </ul>
+          <p className="text-xs text-[#64748b]">
+            Saved Order-of-Service custom slides remain safely stored in your
+            deck for future Sundays.
+          </p>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={mediaActionBusy}
+              onClick={() => setConfirmEndServiceOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="md"
+              disabled={mediaActionBusy}
+              onClick={() => {
+                setConfirmEndServiceOpen(false);
+                void runMediaCleanup("end_service_reset");
+              }}
+            >
+              <Power aria-hidden="true" className="size-4" />
+              <span>Confirm End Service</span>
+            </Button>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

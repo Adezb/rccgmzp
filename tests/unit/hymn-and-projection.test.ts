@@ -24,7 +24,10 @@ vi.mock("@/lib/auth/admin", () => ({
 import { GET as getHymnsCatalog } from "@/app/api/hymns/catalog/route";
 import { GET as getHymnsVersion } from "@/app/api/hymns/version/route";
 import { POST as postBulkHymnImport } from "@/app/api/admin/hymns/import/route";
+import { DELETE as deletePresenterMedia } from "@/app/api/admin/presenter/media/route";
+import { POST as postPresenterMediaSign } from "@/app/api/admin/presenter/media/sign/route";
 import { PATCH as patchPresenterState } from "@/app/api/admin/presenter/state/route";
+import { GET as getActiveProjection } from "@/app/api/projection/active/route";
 import {
   getCachedHymnsVersion,
   getCachedPublishedHymns,
@@ -46,8 +49,19 @@ import {
   resolveHymnLanguageContent,
   resolveQrOverlayTarget,
 } from "@/lib/projection/channel";
+import {
+  getNextCustomSlideId,
+  getPrevCustomSlideId,
+} from "@/lib/projection/slides";
 import { validateBulkImportPayload } from "@/lib/validators/hymn";
-import type { HymnPublicRecord } from "@/types/database";
+import {
+  customSlideSchema,
+  isValidProjectionMediaPublicUrl,
+  presenterMediaDeleteSchema,
+  presenterMediaSignSchema,
+  videoAnnouncementSchema,
+} from "@/lib/validators/projection";
+import type { CustomSlide, HymnPublicRecord, VideoAnnouncement } from "@/types/database";
 
 describe("Yoruba diacritic search & display normalization", () => {
   it("strips Yoruba under-dots and tonal marks cleanly for instant offline search", () => {
@@ -503,6 +517,9 @@ describe("Presenter state PATCH atomic revision guard", () => {
     slide_type: "title",
     stanza_index: 0,
     custom_notice: null,
+    custom_slides: [],
+    active_custom_slide_id: null,
+    video_announcement: null,
     qr_overlay: "none",
     font_scale: "normal",
     queue: [],
@@ -794,6 +811,9 @@ describe("Presenter equal-revision staleness & field-diff conflict resolution", 
     slide_type: "stanza" as const,
     stanza_index: 0,
     custom_notice: null,
+    custom_slides: [] as CustomSlide[],
+    active_custom_slide_id: null as string | null,
+    video_announcement: null as VideoAnnouncement | null,
     qr_overlay: "none" as const,
     font_scale: "normal" as const,
     queue: [10, 20],
@@ -918,5 +938,391 @@ describe("Presenter equal-revision staleness & field-diff conflict resolution", 
     expect(mergedIndependent.slide_type).toBe("chorus");
     expect(mergedIndependent.stanza_index).toBe(2);
     expect(mergedIndependent.qr_overlay).toBe("give");
+  });
+});
+
+describe("Sprint 1.5: Custom slides, signed media APIs, orphan cleanup & active banner gating", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("validates custom slides, image_only requirement, and strict projection-media URLs/paths", () => {
+    expect(
+      isValidProjectionMediaPublicUrl(
+        "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/projection-media/slides/123-bg.webp",
+        "slides/123-bg.webp",
+        "https://pealdguwxukufodoupbp.supabase.co"
+      )
+    ).toBe(true);
+
+    expect(
+      isValidProjectionMediaPublicUrl(
+        "https://evil.example.com/storage/v1/object/public/projection-media/slides/123-bg.webp",
+        "slides/123-bg.webp",
+        "https://pealdguwxukufodoupbp.supabase.co"
+      )
+    ).toBe(false);
+
+    // image_only requires uploaded background graphic
+    expect(
+      customSlideSchema.safeParse({
+        id: "s-1",
+        kicker: null,
+        heading: null,
+        body: null,
+        footer_badge: null,
+        chrome_style: "image_only",
+        background_preset: "navy_classic",
+        background_image_url: null,
+        background_storage_path: null,
+        scrim_opacity: 0,
+      }).success
+    ).toBe(false);
+
+    // clean_banner allows optional blank kicker and blank footer_badge
+    const cleanParsed = customSlideSchema.safeParse({
+      id: "s-2",
+      kicker: "",
+      heading: "PRAISE & WORSHIP",
+      body: "Enter His gates with thanksgiving.",
+      footer_badge: "",
+      chrome_style: "clean_banner",
+      background_preset: "worship_violet",
+      background_image_url: null,
+      background_storage_path: null,
+      scrim_opacity: 55,
+    });
+    expect(cleanParsed.success).toBe(true);
+    if (cleanParsed.success) {
+      expect(cleanParsed.data.kicker).toBeNull();
+      expect(cleanParsed.data.footer_badge).toBeNull();
+    }
+
+    // Rejects path traversal in background_storage_path and delete schema
+    expect(
+      presenterMediaDeleteSchema.safeParse({
+        action: "delete_slide_image",
+        storagePath: "slides/../videos/secret.mp4",
+      }).success
+    ).toBe(false);
+
+    expect(
+      videoAnnouncementSchema.safeParse({
+        url: "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/projection-media/videos/123-news.mp4",
+        storage_path: "videos/123-news.mp4",
+        title: "Sunday Video",
+        size_bytes: 1024,
+        uploaded_at: "2026-12-18T08:00:00.000Z",
+        playback_status: "idle",
+        seek_time: 0,
+        command_seq: 1,
+        muted: false,
+      }).success
+    ).toBe(true);
+  });
+
+  it("steps cleanly through custom slides and enforces media sign size/MIME caps", () => {
+    const deck: CustomSlide[] = [
+      {
+        id: "s1",
+        kicker: null,
+        heading: "Slide 1",
+        body: null,
+        footer_badge: null,
+        chrome_style: "clean_banner",
+        background_preset: "navy_classic",
+        background_image_url: null,
+        background_storage_path: null,
+        scrim_opacity: 55,
+      },
+      {
+        id: "s2",
+        kicker: null,
+        heading: "Slide 2",
+        body: null,
+        footer_badge: null,
+        chrome_style: "clean_banner",
+        background_preset: "royal_gold",
+        background_image_url: null,
+        background_storage_path: null,
+        scrim_opacity: 55,
+      },
+    ];
+    expect(getNextCustomSlideId(deck, "s1")).toBe("s2");
+    expect(getNextCustomSlideId(deck, "s2")).toBe("s2");
+    expect(getPrevCustomSlideId(deck, "s2")).toBe("s1");
+    expect(getPrevCustomSlideId(deck, "s1")).toBe("s1");
+
+    expect(
+      presenterMediaSignSchema.safeParse({
+        kind: "slide_image",
+        filename: "bg.png",
+        contentType: "image/png",
+        sizeBytes: 6 * 1024 * 1024,
+      }).success
+    ).toBe(false);
+
+    expect(
+      presenterMediaSignSchema.safeParse({
+        kind: "announcement_video",
+        filename: "clip.mp4",
+        contentType: "video/mp4",
+        sizeBytes: 46 * 1024 * 1024,
+      }).success
+    ).toBe(false);
+  });
+
+  it("issues signed upload URLs for authenticated admins and deletes orphan slide/video objects on PATCH", async () => {
+    const createSignedUploadUrl = vi.fn().mockResolvedValue({
+      data: {
+        signedUrl: "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/upload/sign/projection-media/videos/test.mp4?token=abc",
+        token: "abc",
+      },
+      error: null,
+    });
+    const getPublicUrl = vi.fn((path: string) => ({
+      data: {
+        publicUrl: `https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/projection-media/${path}`,
+      },
+    }));
+
+    mockRequireActiveAdminApi.mockResolvedValue({
+      admin: { id: "admin-1" },
+      supabase: {
+        storage: {
+          from: () => ({
+            createSignedUploadUrl,
+            getPublicUrl,
+          }),
+        },
+      },
+    });
+
+    const signRes = await postPresenterMediaSign(
+      new Request("http://127.0.0.1/api/admin/presenter/media/sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "announcement_video",
+          filename: "Notice Clip.mp4",
+          contentType: "video/mp4",
+          sizeBytes: 120_000,
+        }),
+      })
+    );
+    expect(signRes.status).toBe(200);
+    const signBody = (await signRes.json()) as {
+      storagePath: string;
+      signedUrl: string;
+      publicUrl: string;
+    };
+    expect(signBody.storagePath).toMatch(/^videos\/.*notice-clip\.mp4$/);
+    expect(signBody.publicUrl).toContain(signBody.storagePath);
+
+    // PATCH state diffs previous vs incoming slides & video and removes orphaned objects
+    const removeMock = vi.fn().mockResolvedValue({ error: null });
+    const prevRow = {
+      id: 1,
+      mode: "fullscreen",
+      active_hymn_number: null,
+      language: "en",
+      slide_type: "custom",
+      stanza_index: 0,
+      custom_notice: null,
+      custom_slides: [
+        {
+          id: "s-old",
+          kicker: null,
+          heading: "Old",
+          body: null,
+          footer_badge: null,
+          chrome_style: "clean_banner",
+          background_preset: "navy_classic",
+          background_image_url:
+            "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/projection-media/slides/old-bg.webp",
+          background_storage_path: "slides/old-bg.webp",
+          scrim_opacity: 55,
+        },
+      ],
+      active_custom_slide_id: "s-old",
+      video_announcement: {
+        url: "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/projection-media/videos/old-vid.mp4",
+        storage_path: "videos/old-vid.mp4",
+        title: "Old Video",
+        size_bytes: 5000,
+        uploaded_at: "2026-12-18T00:00:00.000Z",
+        playback_status: "idle",
+        seek_time: 0,
+        command_seq: 1,
+        muted: false,
+      },
+      qr_overlay: "none",
+      font_scale: "normal",
+      queue: [],
+      revision: 5,
+      updated_at: "2026-12-18T00:00:00.000Z",
+      updated_by: null,
+    };
+    const nextRow = {
+      ...prevRow,
+      custom_slides: [],
+      active_custom_slide_id: null,
+      video_announcement: null,
+      revision: 6,
+    };
+
+    mockRequireActiveAdminApi.mockResolvedValue({
+      admin: { id: "admin-1" },
+      supabase: {
+        storage: {
+          from: () => ({
+            remove: removeMock,
+          }),
+        },
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: prevRow, error: null }),
+            }),
+          }),
+          update: () => {
+            const builder = {
+              eq: () => builder,
+              select: () => ({
+                maybeSingle: async () => ({ data: nextRow, error: null }),
+              }),
+            };
+            return builder;
+          },
+        }),
+      },
+    });
+
+    const patchRes = await patchPresenterState(
+      new Request("http://127.0.0.1/api/admin/presenter/state", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "logo",
+          active_hymn_number: null,
+          language: "en",
+          slide_type: "title",
+          stanza_index: 0,
+          custom_notice: null,
+          custom_slides: [],
+          active_custom_slide_id: null,
+          video_announcement: null,
+          qr_overlay: "none",
+          font_scale: "normal",
+          queue: [],
+          revision: 6,
+        }),
+      })
+    );
+    expect(patchRes.status).toBe(200);
+    expect(removeMock).toHaveBeenCalledTimes(1);
+    const removedArgs = removeMock.mock.calls[0]?.[0] as string[];
+    expect(removedArgs.sort()).toEqual(["slides/old-bg.webp", "videos/old-vid.mp4"]);
+  });
+
+  it("purges videos/ prefix and resets stage cleanly on end_service_reset", async () => {
+    const removeMock = vi.fn().mockResolvedValue({ error: null });
+    const listMock = vi.fn().mockResolvedValue({
+      data: [{ name: "111-promo.mp4", metadata: { size: 2048 } }],
+      error: null,
+    });
+    const resetRow = {
+      id: 1,
+      mode: "logo",
+      active_hymn_number: null,
+      language: "en",
+      slide_type: "title",
+      stanza_index: 0,
+      custom_notice: null,
+      custom_slides: [],
+      active_custom_slide_id: null,
+      video_announcement: null,
+      qr_overlay: "none",
+      font_scale: "normal",
+      queue: [],
+      revision: 8,
+      updated_at: "2026-12-18T00:00:00.000Z",
+      updated_by: "admin-1",
+    };
+
+    mockRequireActiveAdminApi.mockResolvedValue({
+      admin: { id: "admin-1" },
+      supabase: {
+        storage: {
+          from: () => ({
+            list: listMock,
+            remove: removeMock,
+          }),
+        },
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { ...resetRow, slide_type: "video", revision: 7 },
+                error: null,
+              }),
+            }),
+          }),
+          update: () => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: async () => ({ data: resetRow, error: null }),
+              }),
+            }),
+          }),
+        }),
+      },
+    });
+
+    const delRes = await deletePresenterMedia(
+      new Request("http://127.0.0.1/api/admin/presenter/media", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "end_service_reset" }),
+      })
+    );
+    expect(delRes.status).toBe(200);
+    const delBody = (await delRes.json()) as {
+      deletedCount: number;
+      freedBytes: number;
+      state: { mode: string; active_hymn_number: null; video_announcement: null };
+    };
+    expect(removeMock).toHaveBeenCalledWith(["videos/111-promo.mp4"]);
+    expect(delBody.deletedCount).toBe(1);
+    expect(delBody.freedBytes).toBe(2048);
+    expect(delBody.state.mode).toBe("logo");
+    expect(delBody.state.active_hymn_number).toBeNull();
+    expect(delBody.state.video_announcement).toBeNull();
+  });
+
+  it("gates /api/projection/active strictly to hymn slide_types", async () => {
+    mockCreateSupabasePublicClient.mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                mode: "fullscreen",
+                slide_type: "custom",
+                active_hymn_number: 10,
+                language: "en",
+                updated_at: "2026-12-18T00:00:00.000Z",
+              },
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const res = await getActiveProjection();
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { active: unknown };
+    expect(json.active).toBeNull();
   });
 });

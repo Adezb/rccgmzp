@@ -3,12 +3,13 @@
 import QRCode from "qrcode";
 import { useMemo } from "react";
 import { resolveQrOverlayTarget } from "@/lib/projection/channel";
-import type { ProjectionMode, QrOverlayType } from "@/types/database";
+import type { ProjectionMode, QrOverlayType, SlideType } from "@/types/database";
 
 interface QrOverlayCardProps {
   qrOverlay: QrOverlayType;
   mode: ProjectionMode;
   activeHymnNumber: number | null;
+  slideType?: SlideType;
   siteUrl?: string;
   preview?: boolean;
 }
@@ -34,6 +35,7 @@ export function QrOverlayCard({
   qrOverlay,
   mode,
   activeHymnNumber,
+  slideType,
   siteUrl,
   preview = false,
 }: QrOverlayCardProps) {
@@ -41,6 +43,7 @@ export function QrOverlayCard({
     qrOverlay,
     mode,
     activeHymnNumber,
+    slideType,
     siteUrl,
   });
 

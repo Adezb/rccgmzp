@@ -91,6 +91,8 @@ export function BankAccountCard({
                   width={logoWidth}
                   height={logoHeight}
                   sizes="(max-width: 639px) 160px, 176px"
+                  loading="eager"
+                  unoptimized
                   className="h-auto max-h-full w-auto max-w-full object-contain"
                 />
               </div>
