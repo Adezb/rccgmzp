@@ -1,8 +1,11 @@
+import { getDefaultCustomSlideImageFit } from "@/lib/projection/slides";
 import type {
   CustomNotice,
   CustomSlide,
   CustomSlideBackgroundPreset,
   CustomSlideChromeStyle,
+  CustomSlideImageBackdrop,
+  CustomSlideImageFit,
   FontScale,
   LiveProjectionSnapshot,
   LiveProjectionStateRow,
@@ -18,6 +21,14 @@ const VALID_CHROME_STYLES = new Set<CustomSlideChromeStyle>([
   "branded_header",
   "clean_banner",
   "image_only",
+]);
+
+const VALID_IMAGE_FITS = new Set<CustomSlideImageFit>(["contain", "cover"]);
+
+const VALID_IMAGE_BACKDROPS = new Set<CustomSlideImageBackdrop>([
+  "ambient_blur",
+  "preset",
+  "black",
 ]);
 
 const VALID_BG_PRESETS = new Set<CustomSlideBackgroundPreset>([
@@ -91,6 +102,16 @@ function parseCustomSlides(raw: unknown): CustomSlide[] {
           ? 0
           : 55;
     const scrimOpacity = Math.min(85, Math.max(0, rawScrim));
+    const imageFit =
+      typeof obj.image_fit === "string" &&
+      VALID_IMAGE_FITS.has(obj.image_fit as CustomSlideImageFit)
+        ? (obj.image_fit as CustomSlideImageFit)
+        : getDefaultCustomSlideImageFit(chromeStyle);
+    const imageBackdrop =
+      typeof obj.image_backdrop === "string" &&
+      VALID_IMAGE_BACKDROPS.has(obj.image_backdrop as CustomSlideImageBackdrop)
+        ? (obj.image_backdrop as CustomSlideImageBackdrop)
+        : "ambient_blur";
 
     result.push({
       id,
@@ -103,6 +124,8 @@ function parseCustomSlides(raw: unknown): CustomSlide[] {
       background_image_url: bgUrl && bgPath ? bgUrl : null,
       background_storage_path: bgUrl && bgPath ? bgPath : null,
       scrim_opacity: scrimOpacity,
+      image_fit: imageFit,
+      image_backdrop: imageBackdrop,
     });
   }
 

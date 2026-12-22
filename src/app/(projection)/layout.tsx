@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Sanctuary Live Projection | RCCG Mount Zion Parish",
+  title: {
+    absolute: "Sanctuary Live Projection | RCCG Mount Zion Parish",
+  },
   robots: { index: false, follow: false },
 };
 

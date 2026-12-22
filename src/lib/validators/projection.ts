@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { CHURCH_ANTHEM_SLIDE_COUNT } from "@/lib/projection/church-anthem";
-import { MAX_CUSTOM_SLIDES } from "@/lib/projection/slides";
+import {
+  MAX_CUSTOM_SLIDES,
+  resolveCustomSlideImageBackdrop,
+  resolveCustomSlideImageFit,
+} from "@/lib/projection/slides";
 
 export const PROJECTION_MEDIA_BUCKET = "projection-media";
 export const SLIDE_IMAGE_MAX_BYTES = 5_242_880; // 5 MB
@@ -52,6 +56,13 @@ export const CUSTOM_SLIDE_BACKGROUND_PRESETS = [
   "worship_violet",
   "dawn_amber",
   "charcoal_dark",
+] as const;
+
+export const CUSTOM_SLIDE_IMAGE_FITS = ["contain", "cover"] as const;
+export const CUSTOM_SLIDE_IMAGE_BACKDROPS = [
+  "ambient_blur",
+  "preset",
+  "black",
 ] as const;
 
 export const VIDEO_PLAYBACK_STATUSES = ["idle", "playing", "paused"] as const;
@@ -150,6 +161,8 @@ export const customSlideSchema = z
       "Background storage path"
     ),
     scrim_opacity: z.number().int().min(0).max(85).default(55),
+    image_fit: z.enum(CUSTOM_SLIDE_IMAGE_FITS).optional(),
+    image_backdrop: z.enum(CUSTOM_SLIDE_IMAGE_BACKDROPS).optional(),
   })
   .superRefine((slide, ctx) => {
     const hasUrl = slide.background_image_url !== null;
@@ -208,7 +221,12 @@ export const customSlideSchema = z
           "Provide a heading, kicker, body text, or background image for this slide.",
       });
     }
-  });
+  })
+  .transform((slide) => ({
+    ...slide,
+    image_fit: resolveCustomSlideImageFit(slide),
+    image_backdrop: resolveCustomSlideImageBackdrop(slide),
+  }));
 
 export const videoAnnouncementSchema = z
   .object({

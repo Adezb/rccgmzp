@@ -1,9 +1,59 @@
+import { deflateSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import {
   cleanupE2EData,
   createTestSupabaseClients,
   E2E_PREFIX,
 } from "../helpers/load-env";
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Uint8Array): Buffer {
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function createPortraitPngBuffer(width: number, height: number): Buffer {
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const rowSize = 1 + width * 3;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * rowSize;
+    raw[rowStart] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const px = rowStart + 1 + x * 3;
+      raw[px] = 197;
+      raw[px + 1] = 155;
+      raw[px + 2] = 39;
+    }
+  }
+  const compressed = deflateSync(raw);
+  return Buffer.concat([
+    signature,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", compressed),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection", () => {
   test("Manifest, SW headers, and SiteHeader single-row fit across desktop breakpoints", async ({
@@ -490,6 +540,9 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
 
       // 3. Open /project/live and /admin/presenter side by side
       await obsPage.goto("/project/live", { waitUntil: "load" });
+      await expect(obsPage).toHaveTitle(
+        "Sanctuary Live Projection | RCCG Mount Zion Parish"
+      );
       await adminPage.goto("/admin/presenter", { waitUntil: "load" });
       await expect(
         adminPage.getByText("Realtime Broadcast Active")
@@ -826,6 +879,146 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await expect(customStage).toContainText("WE ARE REDEEMITES", {
         timeout: 10000,
       });
+
+      // Sprint 1.5c: Portrait (3:4) flyer projects uncropped (contain + ambient_blur) on /project/live & preview, toggles cleanly to cover
+      await adminPage.getByRole("button", { name: "New Slide" }).click();
+      await adminPage.getByRole("button", { name: /Image Only/i }).click();
+      await adminPage.locator("#slide-bg-upload").setInputFiles({
+        name: "e2e-portrait-flyer.png",
+        mimeType: "image/png",
+        buffer: createPortraitPngBuffer(60, 80),
+      });
+      await expect(
+        adminPage.locator('img[alt="Slide background preview"]')
+      ).toBeVisible({ timeout: 20000 });
+
+      const fitGroup = adminPage.getByRole("group", {
+        name: "Slide image fit",
+      });
+      const fitContainBtn = fitGroup.getByRole("button", {
+        name: /Fit Full Flyer \(No Crop\)/i,
+      });
+      const fitCoverBtn = fitGroup.getByRole("button", {
+        name: /Fill 16:9 Screen \(Crop\)/i,
+      });
+      const backdropGroup = adminPage.getByRole("group", {
+        name: "Side margin backdrop",
+      });
+      const backdropBlurBtn = backdropGroup.getByRole("button", {
+        name: /Ambient Blur/i,
+      });
+
+      await expect(fitContainBtn).toHaveAttribute("aria-pressed", "true");
+      await expect(backdropBlurBtn).toHaveAttribute("aria-pressed", "true");
+
+      await adminPage.getByRole("button", { name: /Save & Go Live/i }).click();
+
+      await expect(customStage).toHaveAttribute(
+        "data-projection-image-fit",
+        "contain",
+        { timeout: 10000 }
+      );
+      await expect(customStage).toHaveAttribute(
+        "data-projection-image-backdrop",
+        "ambient_blur"
+      );
+
+      const obsFlyerImg = obsPage.getByTestId("projection-slide-image");
+      await expect(obsFlyerImg).toBeVisible({ timeout: 10000 });
+      await expect
+        .poll(
+          async () =>
+            obsFlyerImg.evaluate((el) => {
+              const img = el as HTMLImageElement;
+              const rect = img.getBoundingClientRect();
+              const style = getComputedStyle(img);
+              return {
+                complete: img.complete,
+                naturalWidth: img.naturalWidth,
+                naturalHeight: img.naturalHeight,
+                objectFit: style.objectFit,
+                top: Math.round(rect.top),
+                bottom: Math.round(rect.bottom),
+                height: Math.round(rect.height),
+                viewportHeight: window.innerHeight,
+              };
+            }),
+          { timeout: 10000 }
+        )
+        .toMatchObject({
+          complete: true,
+          naturalWidth: 60,
+          naturalHeight: 80,
+          objectFit: "contain",
+        });
+
+      const obsFlyerRect = await obsFlyerImg.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+        };
+      });
+      expect(obsFlyerRect.top).toBeGreaterThanOrEqual(0);
+      expect(obsFlyerRect.bottom).toBeLessThanOrEqual(obsFlyerRect.vh + 1);
+      expect(obsFlyerRect.left).toBeGreaterThanOrEqual(0);
+      expect(obsFlyerRect.right).toBeLessThanOrEqual(obsFlyerRect.vw + 1);
+
+      const obsBackdrop = obsPage.getByTestId("projection-slide-backdrop");
+      await expect(obsBackdrop).toBeVisible();
+      const obsBackdropStyle = await obsBackdrop.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { objectFit: s.objectFit, filter: s.filter };
+      });
+      expect(obsBackdropStyle.objectFit).toBe("cover");
+      expect(obsBackdropStyle.filter).toContain("blur(");
+
+      // Admin Live Preview Mirror & deck card thumbnail match contain mode
+      const adminPreviewStage = adminPage.getByTestId("projection-stage");
+      await expect(adminPreviewStage).toHaveAttribute(
+        "data-projection-image-fit",
+        "contain"
+      );
+      const previewImgFit = await adminPreviewStage
+        .getByTestId("projection-slide-image")
+        .evaluate((el) => getComputedStyle(el).objectFit);
+      expect(previewImgFit).toBe("contain");
+
+      const flyerCard = adminPage.getByTestId("service-slide-card").last();
+      const thumbImgFit = await flyerCard
+        .locator('[data-testid="service-slide-thumb"] img')
+        .evaluate((el) => getComputedStyle(el).objectFit);
+      expect(thumbImgFit).toBe("contain");
+
+      // Toggle flyer slide to Fill 16:9 Screen (Crop) -> cover without backdrop
+      await flyerCard.getByRole("button", { name: /^Edit /i }).click();
+      await fitCoverBtn.click();
+      await expect(fitCoverBtn).toHaveAttribute("aria-pressed", "true");
+      await expect(backdropGroup).toBeHidden();
+      await adminPage.getByRole("button", { name: /Save & Go Live/i }).click();
+
+      await expect(customStage).toHaveAttribute(
+        "data-projection-image-fit",
+        "cover",
+        { timeout: 10000 }
+      );
+      await expect(
+        obsPage.getByTestId("projection-slide-backdrop")
+      ).toHaveCount(0);
+      const coverImgFit = await obsFlyerImg.evaluate(
+        (el) => getComputedStyle(el).objectFit
+      );
+      expect(coverImgFit).toBe("cover");
+
+      // Delete flyer slide so orphan storage cleanup removes the test PNG
+      await flyerCard.getByRole("button", { name: /^Delete /i }).click();
+      await expect(adminPage.getByText("14 / 25")).toBeVisible({
+        timeout: 10000,
+      });
     } finally {
       await adminContext.close();
       await obsContext.close();
@@ -837,6 +1030,15 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
         .map((f) => `videos/${f.name}`);
       if (videoPaths.length > 0) {
         await adminClient.storage.from("projection-media").remove(videoPaths);
+      }
+      const { data: leftoverSlides } = await adminClient.storage
+        .from("projection-media")
+        .list("slides", { limit: 100 });
+      const flyerPaths = (leftoverSlides ?? [])
+        .filter((f) => f.name && f.name.includes("e2e-portrait-flyer"))
+        .map((f) => `slides/${f.name}`);
+      if (flyerPaths.length > 0) {
+        await adminClient.storage.from("projection-media").remove(flyerPaths);
       }
       if (initialProjRow) {
         await adminClient

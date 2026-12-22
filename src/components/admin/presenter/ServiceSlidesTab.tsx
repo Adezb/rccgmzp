@@ -24,6 +24,8 @@ import { uploadFileToSignedUrl } from "@/lib/media/upload-signed";
 import {
   CUSTOM_SLIDE_BACKGROUND_PRESETS,
   CUSTOM_SLIDE_CHROME_OPTIONS,
+  CUSTOM_SLIDE_IMAGE_BACKDROP_OPTIONS,
+  CUSTOM_SLIDE_IMAGE_FIT_OPTIONS,
   CUSTOM_SLIDE_KICKER_PRESETS,
   MAX_CUSTOM_SLIDES,
   SUNDAY_ORDER_TEMPLATES,
@@ -31,6 +33,9 @@ import {
   createBlankCustomSlide,
   createSlideFromTemplate,
   generateCustomSlideId,
+  getDefaultCustomSlideImageFit,
+  resolveCustomSlideImageBackdrop,
+  resolveCustomSlideImageFit,
 } from "@/lib/projection/slides";
 import {
   SLIDE_IMAGE_MAX_BYTES,
@@ -41,6 +46,8 @@ import type {
   CustomSlide,
   CustomSlideBackgroundPreset,
   CustomSlideChromeStyle,
+  CustomSlideImageBackdrop,
+  CustomSlideImageFit,
 } from "@/types/database";
 
 interface ServiceSlidesTabProps {
@@ -65,7 +72,7 @@ function getSlideDisplayTitle(slide: CustomSlide): string {
   if (slide.heading) return slide.heading;
   if (slide.kicker) return slide.kicker;
   if (slide.body) return slide.body.split(/\r?\n/)[0] ?? "Service Slide";
-  if (slide.chrome_style === "image_only") return "Full-Bleed Graphic Slide";
+  if (slide.chrome_style === "image_only") return "Graphic / Flyer Slide";
   return "Untitled Service Slide";
 }
 
@@ -97,6 +104,7 @@ export function ServiceSlidesTab({
   const { showToast } = useToast();
   const [editingIsNew, setEditingIsNew] = useState(false);
   const [draft, setDraft] = useState<CustomSlide | null>(null);
+  const [hasManualFitOverride, setHasManualFitOverride] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -118,6 +126,7 @@ export function ServiceSlidesTab({
     }
     tempUploadedPathRef.current = null;
     setDraft(createBlankCustomSlide());
+    setHasManualFitOverride(false);
     setEditingIsNew(true);
     setDraftError(null);
     setTemplateMenuOpen(false);
@@ -125,7 +134,15 @@ export function ServiceSlidesTab({
 
   function openEditSlide(slide: CustomSlide) {
     tempUploadedPathRef.current = null;
-    setDraft({ ...slide });
+    setDraft({
+      ...slide,
+      image_fit: resolveCustomSlideImageFit(slide),
+      image_backdrop: resolveCustomSlideImageBackdrop(slide),
+    });
+    setHasManualFitOverride(
+      slide.image_fit !== undefined &&
+        slide.image_fit !== getDefaultCustomSlideImageFit(slide.chrome_style)
+    );
     setEditingIsNew(false);
     setDraftError(null);
     setTemplateMenuOpen(false);
@@ -142,6 +159,7 @@ export function ServiceSlidesTab({
       await deleteSlideImageFromStorage(unsavedTempPath);
     }
     setDraft(null);
+    setHasManualFitOverride(false);
     setEditingIsNew(false);
     setDraftError(null);
     setUploadingImage(false);
@@ -233,6 +251,8 @@ export function ServiceSlidesTab({
       ...slide,
       id: generateCustomSlideId(),
       heading: slide.heading ? `${slide.heading} (Copy)` : null,
+      image_fit: resolveCustomSlideImageFit(slide),
+      image_backdrop: resolveCustomSlideImageBackdrop(slide),
     };
     const idx = slides.findIndex((s) => s.id === slide.id);
     const next = [...slides];
@@ -320,6 +340,8 @@ export function ServiceSlidesTab({
               background_storage_path: signJson.storagePath ?? null,
               scrim_opacity:
                 prev.chrome_style === "image_only" ? 0 : prev.scrim_opacity,
+              image_fit: resolveCustomSlideImageFit(prev),
+              image_backdrop: resolveCustomSlideImageBackdrop(prev),
             }
           : prev
       );
@@ -380,9 +402,18 @@ export function ServiceSlidesTab({
     tempUploadedPathRef.current = null;
     onSaveSlides(nextSlides, goLiveAfterSave ? validated.id : undefined);
     setDraft(null);
+    setHasManualFitOverride(false);
     setEditingIsNew(false);
     setDraftError(null);
   }
+
+  const draftFit = draft ? resolveCustomSlideImageFit(draft) : "cover";
+  const draftBackdrop = draft
+    ? resolveCustomSlideImageBackdrop(draft)
+    : "ambient_blur";
+  const draftBgCfg = draft
+    ? CUSTOM_SLIDE_BACKGROUND_PRESETS[draft.background_preset]
+    : null;
 
   return (
     <div className="space-y-4">
@@ -539,20 +570,29 @@ export function ServiceSlidesTab({
                     key={opt.id}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() =>
-                      setDraft((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              chrome_style: opt.id as CustomSlideChromeStyle,
-                              scrim_opacity:
-                                opt.id === "image_only"
-                                  ? 0
-                                  : prev.scrim_opacity || 55,
-                            }
-                          : prev
-                      )
-                    }
+                    onClick={() => {
+                      const nextStyle = opt.id as CustomSlideChromeStyle;
+                      setDraft((prev) => {
+                        if (!prev) return prev;
+                        const nextFit = hasManualFitOverride
+                          ? resolveCustomSlideImageFit(prev)
+                          : getDefaultCustomSlideImageFit(nextStyle);
+                        const nextBackdrop =
+                          nextStyle === "image_only"
+                            ? prev.image_backdrop ?? "ambient_blur"
+                            : resolveCustomSlideImageBackdrop(prev);
+                        return {
+                          ...prev,
+                          chrome_style: nextStyle,
+                          scrim_opacity:
+                            nextStyle === "image_only"
+                              ? 0
+                              : prev.scrim_opacity || 55,
+                          image_fit: nextFit,
+                          image_backdrop: nextBackdrop,
+                        };
+                      });
+                    }}
                     className={`rounded-xl border p-2.5 text-start transition ${
                       selected
                         ? "border-[#c59b27] bg-[#0b1d3a] text-white"
@@ -784,13 +824,46 @@ export function ServiceSlidesTab({
               </label>
 
               {draft.background_image_url ? (
-                <div className="space-y-2 pt-1">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={draft.background_image_url}
-                    alt="Slide background preview"
-                    className="aspect-video w-36 rounded-lg border border-[#0b1d3a]/15 object-cover"
-                  />
+                <div className="space-y-3 pt-1">
+                  <div
+                    className={`relative aspect-video w-36 overflow-hidden rounded-lg border border-[#0b1d3a]/15 [container-type:size] ${
+                      draftFit === "contain"
+                        ? draftBackdrop === "black"
+                          ? "bg-black"
+                          : draftBackdrop === "preset" && draftBgCfg
+                            ? draftBgCfg.swatchClass
+                            : "bg-[#081428]"
+                        : ""
+                    }`}
+                  >
+                    {draftFit === "contain" ? (
+                      <>
+                        {draftBackdrop === "ambient_blur" ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={draft.background_image_url}
+                            alt=""
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 z-0 size-full scale-110 object-cover blur-[2.2cqw] brightness-[0.38] transform-gpu"
+                          />
+                        ) : null}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={draft.background_image_url}
+                          alt="Slide background preview"
+                          className="relative z-10 size-full object-contain p-[2.5cqh]"
+                        />
+                      </>
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={draft.background_image_url}
+                        alt="Slide background preview"
+                        className="size-full object-cover"
+                      />
+                    )}
+                  </div>
+
                   {draft.chrome_style !== "image_only" ? (
                     <div className="space-y-1">
                       <label
@@ -819,6 +892,101 @@ export function ServiceSlidesTab({
                         }
                         className="w-full accent-[#0b1d3a]"
                       />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {draft.background_image_url || draft.chrome_style === "image_only" ? (
+                <div className="space-y-2.5 border-t border-[#0b1d3a]/10 pt-2.5">
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold tracking-wider text-[#0b1d3a] uppercase">
+                      Image Fit
+                    </p>
+                    <div
+                      role="group"
+                      aria-label="Slide image fit"
+                      className="grid gap-1.5 sm:grid-cols-2"
+                    >
+                      {CUSTOM_SLIDE_IMAGE_FIT_OPTIONS.map((opt) => {
+                        const selected = draftFit === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => {
+                              setHasManualFitOverride(true);
+                              setDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      image_fit: opt.id as CustomSlideImageFit,
+                                      image_backdrop:
+                                        resolveCustomSlideImageBackdrop(prev),
+                                    }
+                                  : prev
+                              );
+                            }}
+                            className={`min-h-10 rounded-lg border px-2.5 py-1.5 text-start transition ${
+                              selected
+                                ? "border-[#c59b27] bg-[#0b1d3a] text-white"
+                                : "border-[#0b1d3a]/15 bg-[#faf9f6] text-[#0b1d3a] hover:bg-[#f2eee6]"
+                            }`}
+                          >
+                            <p className="text-xs font-bold">{opt.label}</p>
+                            <p
+                              className={`text-[10px] leading-tight ${
+                                selected ? "text-[#f3e4b2]" : "text-[#475569]"
+                              }`}
+                            >
+                              {opt.description}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {draftFit === "contain" ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold tracking-wider text-[#0b1d3a] uppercase">
+                        Side Margin Backdrop
+                      </p>
+                      <div
+                        role="group"
+                        aria-label="Side margin backdrop"
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {CUSTOM_SLIDE_IMAGE_BACKDROP_OPTIONS.map((opt) => {
+                          const selected = draftBackdrop === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() =>
+                                setDraft((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        image_backdrop:
+                                          opt.id as CustomSlideImageBackdrop,
+                                      }
+                                    : prev
+                                )
+                              }
+                              className={`min-h-10 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                selected
+                                  ? "border-[#c59b27] bg-[#0b1d3a] text-[#f3e4b2]"
+                                  : "border-[#0b1d3a]/15 bg-[#faf9f6] text-[#0b1d3a] hover:bg-[#f2eee6]"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -878,6 +1046,16 @@ export function ServiceSlidesTab({
             const isLive = isCustomSlideLive && activeSlideId === slide.id;
             const bgCfg =
               CUSTOM_SLIDE_BACKGROUND_PRESETS[slide.background_preset];
+            const thumbFit = resolveCustomSlideImageFit(slide);
+            const thumbBackdrop = resolveCustomSlideImageBackdrop(slide);
+            const thumbBackdropClass =
+              slide.background_image_url && thumbFit === "contain"
+                ? thumbBackdrop === "black"
+                  ? "bg-black"
+                  : thumbBackdrop === "preset"
+                    ? bgCfg.swatchClass
+                    : "bg-[#081428]"
+                : "";
             return (
               <li
                 key={slide.id}
@@ -891,14 +1069,16 @@ export function ServiceSlidesTab({
                 <div className="flex min-w-0 items-center gap-3">
                   <div
                     data-testid="service-slide-thumb"
-                    className="relative h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-white/20"
+                    className={`relative h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-white/20 ${thumbBackdropClass}`}
                   >
                     {slide.background_image_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={slide.background_image_url}
                         alt=""
-                        className="size-full object-cover"
+                        className={`size-full ${
+                          thumbFit === "contain" ? "object-contain" : "object-cover"
+                        }`}
                       />
                     ) : (
                       <div className={`size-full ${bgCfg.swatchClass}`} />

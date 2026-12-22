@@ -681,6 +681,9 @@ export type CustomSlideBackgroundPreset =
   | "dawn_amber"
   | "charcoal_dark";
 
+export type CustomSlideImageFit = "contain" | "cover";
+export type CustomSlideImageBackdrop = "ambient_blur" | "preset" | "black";
+
 export type VideoPlaybackStatus = "idle" | "playing" | "paused";
 
 export interface CustomSlide {
@@ -694,6 +697,8 @@ export interface CustomSlide {
   background_image_url: string | null;
   background_storage_path: string | null;
   scrim_opacity: number;
+  image_fit?: CustomSlideImageFit;
+  image_backdrop?: CustomSlideImageBackdrop;
 }
 
 export interface VideoAnnouncement {

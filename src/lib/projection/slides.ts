@@ -2,6 +2,8 @@ import type {
   CustomSlide,
   CustomSlideBackgroundPreset,
   CustomSlideChromeStyle,
+  CustomSlideImageBackdrop,
+  CustomSlideImageFit,
 } from "@/types/database";
 
 export const MAX_CUSTOM_SLIDES = 25;
@@ -88,9 +90,74 @@ export const CUSTOM_SLIDE_CHROME_OPTIONS: ReadonlyArray<{
   {
     id: "image_only",
     label: "Image Only",
-    description: "Full-bleed graphic with zero text overlay",
+    description: "Full flyer or graphic with zero text overlay",
   },
 ];
+
+export const CUSTOM_SLIDE_IMAGE_FIT_OPTIONS: ReadonlyArray<{
+  id: CustomSlideImageFit;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: "contain",
+    label: "Fit Full Flyer (No Crop)",
+    description: "Shows entire portrait, square, or landscape graphic",
+  },
+  {
+    id: "cover",
+    label: "Fill 16:9 Screen (Crop)",
+    description: "Edge-to-edge full-bleed widescreen fill",
+  },
+];
+
+export const CUSTOM_SLIDE_IMAGE_BACKDROP_OPTIONS: ReadonlyArray<{
+  id: CustomSlideImageBackdrop;
+  label: string;
+}> = [
+  { id: "ambient_blur", label: "Ambient Blur" },
+  { id: "preset", label: "Theme Gradient" },
+  { id: "black", label: "Black" },
+];
+
+/**
+ * Returns the smart default image fit for a slide layout style.
+ * Image-only flyers default to uncropped `contain`; text-bearing slides default to `cover`.
+ */
+export function getDefaultCustomSlideImageFit(
+  chromeStyle: CustomSlideChromeStyle
+): CustomSlideImageFit {
+  return chromeStyle === "image_only" ? "contain" : "cover";
+}
+
+/**
+ * Resolves the effective image fit for a saved or draft slide, maintaining backward
+ * compatibility with legacy JSONB slides that omit `image_fit`.
+ */
+export function resolveCustomSlideImageFit(
+  slide: Pick<CustomSlide, "chrome_style" | "image_fit">
+): CustomSlideImageFit {
+  if (slide.image_fit === "contain" || slide.image_fit === "cover") {
+    return slide.image_fit;
+  }
+  return getDefaultCustomSlideImageFit(slide.chrome_style);
+}
+
+/**
+ * Resolves the effective margin backdrop when `image_fit` is `contain`.
+ */
+export function resolveCustomSlideImageBackdrop(
+  slide: Pick<CustomSlide, "image_backdrop">
+): CustomSlideImageBackdrop {
+  if (
+    slide.image_backdrop === "ambient_blur" ||
+    slide.image_backdrop === "preset" ||
+    slide.image_backdrop === "black"
+  ) {
+    return slide.image_backdrop;
+  }
+  return "ambient_blur";
+}
 
 export interface SundayOrderTemplateSeed {
   label: string;
@@ -292,6 +359,8 @@ export function createBlankCustomSlide(): CustomSlide {
     background_image_url: null,
     background_storage_path: null,
     scrim_opacity: 55,
+    image_fit: getDefaultCustomSlideImageFit("clean_banner"),
+    image_backdrop: "ambient_blur",
   };
 }
 
@@ -309,6 +378,8 @@ export function createSlideFromTemplate(
     background_image_url: null,
     background_storage_path: null,
     scrim_opacity: 55,
+    image_fit: getDefaultCustomSlideImageFit(template.chrome_style),
+    image_backdrop: "ambient_blur",
   };
 }
 

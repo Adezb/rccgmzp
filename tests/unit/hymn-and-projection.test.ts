@@ -49,6 +49,7 @@ import {
   resolveHymnLanguageContent,
   resolveQrOverlayTarget,
 } from "@/lib/projection/channel";
+import { mapProjectionRowToSnapshot } from "@/lib/projection/normalize";
 import {
   CHURCH_ANTHEM_SLIDE_COUNT,
   CHURCH_ANTHEM_SLIDES,
@@ -62,8 +63,11 @@ import {
   SUNDAY_ORDER_TEMPLATES,
   computeTemplatesToAdd,
   createSlideFromTemplate,
+  getDefaultCustomSlideImageFit,
   getNextCustomSlideId,
   getPrevCustomSlideId,
+  resolveCustomSlideImageBackdrop,
+  resolveCustomSlideImageFit,
 } from "@/lib/projection/slides";
 import { validateBulkImportPayload } from "@/lib/validators/hymn";
 import {
@@ -1499,5 +1503,254 @@ describe("Sprint 1.5b: 13 Sunday templates, 9-slide Church Anthem, XXL validatio
     expect(activeRes.status).toBe(200);
     const activeJson = (await activeRes.json()) as { active: unknown };
     expect(activeJson.active).toBeNull();
+  });
+});
+
+describe("Sprint 1.5c: Custom slide image_fit & image_backdrop defaults, normalization & conflict diff", () => {
+  const sampleImageUrl =
+    "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/projection-media/slides/123-flyer.png";
+
+  it("resolves smart defaults for legacy and new slides and validates overrides via customSlideSchema", () => {
+    expect(getDefaultCustomSlideImageFit("image_only")).toBe("contain");
+    expect(getDefaultCustomSlideImageFit("branded_header")).toBe("cover");
+    expect(getDefaultCustomSlideImageFit("clean_banner")).toBe("cover");
+
+    expect(
+      resolveCustomSlideImageFit({ chrome_style: "image_only" })
+    ).toBe("contain");
+    expect(
+      resolveCustomSlideImageFit({ chrome_style: "branded_header" })
+    ).toBe("cover");
+    expect(resolveCustomSlideImageBackdrop({})).toBe("ambient_blur");
+
+    // Legacy image_only slide omitting image_fit & image_backdrop defaults to contain + ambient_blur
+    const legacyImageOnly = customSlideSchema.safeParse({
+      id: "legacy-img",
+      kicker: null,
+      heading: null,
+      body: null,
+      footer_badge: null,
+      chrome_style: "image_only",
+      background_preset: "navy_classic",
+      background_image_url: sampleImageUrl,
+      background_storage_path: "slides/123-flyer.png",
+      scrim_opacity: 0,
+    });
+    expect(legacyImageOnly.success).toBe(true);
+    if (legacyImageOnly.success) {
+      expect(legacyImageOnly.data.image_fit).toBe("contain");
+      expect(legacyImageOnly.data.image_backdrop).toBe("ambient_blur");
+    }
+
+    // Legacy branded_header slide omitting image_fit defaults to cover
+    const legacyBranded = customSlideSchema.safeParse({
+      id: "legacy-branded",
+      kicker: null,
+      heading: "SERMON",
+      body: null,
+      footer_badge: null,
+      chrome_style: "branded_header",
+      background_preset: "navy_classic",
+      background_image_url: sampleImageUrl,
+      background_storage_path: "slides/123-flyer.png",
+      scrim_opacity: 55,
+    });
+    expect(legacyBranded.success).toBe(true);
+    if (legacyBranded.success) {
+      expect(legacyBranded.data.image_fit).toBe("cover");
+      expect(legacyBranded.data.image_backdrop).toBe("ambient_blur");
+    }
+
+    // Explicit overrides are preserved
+    const explicitOverride = customSlideSchema.safeParse({
+      id: "override-slide",
+      kicker: null,
+      heading: "YOUTH SUMMIT",
+      body: null,
+      footer_badge: null,
+      chrome_style: "clean_banner",
+      background_preset: "royal_gold",
+      background_image_url: sampleImageUrl,
+      background_storage_path: "slides/123-flyer.png",
+      scrim_opacity: 35,
+      image_fit: "contain",
+      image_backdrop: "black",
+    });
+    expect(explicitOverride.success).toBe(true);
+    if (explicitOverride.success) {
+      expect(explicitOverride.data.image_fit).toBe("contain");
+      expect(explicitOverride.data.image_backdrop).toBe("black");
+    }
+
+    // Invalid enum values are rejected
+    expect(
+      customSlideSchema.safeParse({
+        id: "bad-fit",
+        kicker: null,
+        heading: null,
+        body: null,
+        footer_badge: null,
+        chrome_style: "image_only",
+        background_preset: "navy_classic",
+        background_image_url: sampleImageUrl,
+        background_storage_path: "slides/123-flyer.png",
+        scrim_opacity: 0,
+        image_fit: "stretch",
+      }).success
+    ).toBe(false);
+
+    expect(
+      customSlideSchema.safeParse({
+        id: "bad-backdrop",
+        kicker: null,
+        heading: null,
+        body: null,
+        footer_badge: null,
+        chrome_style: "image_only",
+        background_preset: "navy_classic",
+        background_image_url: sampleImageUrl,
+        background_storage_path: "slides/123-flyer.png",
+        scrim_opacity: 0,
+        image_backdrop: "neon",
+      }).success
+    ).toBe(false);
+  });
+
+  it("backfills legacy JSONB custom_slides and preserves explicit fit/backdrop in mapProjectionRowToSnapshot", () => {
+    const snapshot = mapProjectionRowToSnapshot({
+      id: 1,
+      mode: "fullscreen",
+      active_hymn_number: null,
+      language: "en",
+      slide_type: "custom",
+      stanza_index: 0,
+      custom_notice: null,
+      custom_slides: [
+        {
+          id: "s-legacy-flyer",
+          kicker: null,
+          heading: null,
+          body: null,
+          footer_badge: null,
+          chrome_style: "image_only",
+          background_preset: "navy_classic",
+          background_image_url: sampleImageUrl,
+          background_storage_path: "slides/123-flyer.png",
+          scrim_opacity: 0,
+        },
+        {
+          id: "s-explicit",
+          kicker: null,
+          heading: "FLYER",
+          body: null,
+          footer_badge: null,
+          chrome_style: "image_only",
+          background_preset: "royal_gold",
+          background_image_url: sampleImageUrl,
+          background_storage_path: "slides/123-flyer.png",
+          scrim_opacity: 0,
+          image_fit: "cover",
+          image_backdrop: "preset",
+        },
+      ],
+      active_custom_slide_id: "s-legacy-flyer",
+      video_announcement: null,
+      qr_overlay: "none",
+      font_scale: "normal",
+      queue: [],
+      revision: 12,
+      updated_at: "2026-12-22T00:00:00.000Z",
+      updated_by: null,
+    });
+
+    expect(snapshot.custom_slides[0]?.image_fit).toBe("contain");
+    expect(snapshot.custom_slides[0]?.image_backdrop).toBe("ambient_blur");
+    expect(snapshot.custom_slides[1]?.image_fit).toBe("cover");
+    expect(snapshot.custom_slides[1]?.image_backdrop).toBe("preset");
+  });
+
+  it("preserves image_fit and image_backdrop changes in applyConflictedProjectionDiff", () => {
+    const baseSlide: CustomSlide = {
+      id: "flyer-1",
+      kicker: null,
+      heading: null,
+      body: null,
+      footer_badge: null,
+      chrome_style: "image_only",
+      background_preset: "navy_classic",
+      background_image_url: sampleImageUrl,
+      background_storage_path: "slides/123-flyer.png",
+      scrim_opacity: 0,
+      image_fit: "contain",
+      image_backdrop: "ambient_blur",
+    };
+
+    const baseSnapshot = {
+      id: 1,
+      mode: "fullscreen" as const,
+      active_hymn_number: null,
+      language: "en" as const,
+      slide_type: "custom" as const,
+      stanza_index: 0,
+      custom_notice: null,
+      custom_slides: [baseSlide],
+      active_custom_slide_id: "flyer-1",
+      video_announcement: null,
+      qr_overlay: "none" as const,
+      font_scale: "normal" as const,
+      queue: [],
+      revision: 5,
+      updated_at: "2026-12-22T00:00:00.000Z",
+    };
+
+    const concurrentCurrent = {
+      ...baseSnapshot,
+      qr_overlay: "give" as const,
+      revision: 6,
+    };
+
+    const pendingBackdropChange = {
+      ...baseSnapshot,
+      custom_slides: [
+        {
+          ...baseSlide,
+          image_fit: "contain" as const,
+          image_backdrop: "black" as const,
+        },
+      ],
+      revision: 6,
+    };
+
+    const mergedBackdrop = applyConflictedProjectionDiff(
+      concurrentCurrent,
+      baseSnapshot,
+      pendingBackdropChange
+    );
+
+    expect(mergedBackdrop.qr_overlay).toBe("give");
+    expect(mergedBackdrop.custom_slides[0]?.image_backdrop).toBe("black");
+    expect(mergedBackdrop.custom_slides[0]?.image_fit).toBe("contain");
+
+    const pendingFitChange = {
+      ...baseSnapshot,
+      custom_slides: [
+        {
+          ...baseSlide,
+          image_fit: "cover" as const,
+          image_backdrop: "ambient_blur" as const,
+        },
+      ],
+      revision: 6,
+    };
+
+    const mergedFit = applyConflictedProjectionDiff(
+      concurrentCurrent,
+      baseSnapshot,
+      pendingFitChange
+    );
+
+    expect(mergedFit.qr_overlay).toBe("give");
+    expect(mergedFit.custom_slides[0]?.image_fit).toBe("cover");
+    expect(mergedFit.custom_slides[0]?.image_backdrop).toBe("ambient_blur");
   });
 });

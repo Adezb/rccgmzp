@@ -1,4 +1,8 @@
 import { DEFAULT_SITE_URL } from "@/lib/metadata";
+import {
+  resolveCustomSlideImageBackdrop,
+  resolveCustomSlideImageFit,
+} from "@/lib/projection/slides";
 import type {
   CustomNotice,
   CustomSlide,
@@ -291,7 +295,9 @@ function isSameCustomSlides(
       sa.background_preset !== sb.background_preset ||
       sa.background_image_url !== sb.background_image_url ||
       sa.background_storage_path !== sb.background_storage_path ||
-      sa.scrim_opacity !== sb.scrim_opacity
+      sa.scrim_opacity !== sb.scrim_opacity ||
+      resolveCustomSlideImageFit(sa) !== resolveCustomSlideImageFit(sb) ||
+      resolveCustomSlideImageBackdrop(sa) !== resolveCustomSlideImageBackdrop(sb)
     ) {
       return false;
     }

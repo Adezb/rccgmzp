@@ -14,7 +14,11 @@ import {
   flattenChurchAnthemLines,
   getChurchAnthemSlide,
 } from "@/lib/projection/church-anthem";
-import { CUSTOM_SLIDE_BACKGROUND_PRESETS } from "@/lib/projection/slides";
+import {
+  CUSTOM_SLIDE_BACKGROUND_PRESETS,
+  resolveCustomSlideImageBackdrop,
+  resolveCustomSlideImageFit,
+} from "@/lib/projection/slides";
 import type {
   CustomSlide,
   HymnPublicRecord,
@@ -87,6 +91,8 @@ export function ProjectionStage({
         backgroundPreset: activeCustomSlide.background_preset,
         backgroundImageUrl: activeCustomSlide.background_image_url,
         scrimOpacity: activeCustomSlide.scrim_opacity,
+        imageFit: resolveCustomSlideImageFit(activeCustomSlide),
+        imageBackdrop: resolveCustomSlideImageBackdrop(activeCustomSlide),
       };
     }
 
@@ -571,6 +577,15 @@ export function ProjectionStage({
       CUSTOM_SLIDE_BACKGROUND_PRESETS[slideContent.backgroundPreset] ??
       CUSTOM_SLIDE_BACKGROUND_PRESETS.navy_classic;
     const scrimAlpha = Math.min(85, Math.max(0, slideContent.scrimOpacity)) / 100;
+    const hasImage = Boolean(slideContent.backgroundImageUrl);
+    const isContainedImage = hasImage && slideContent.imageFit === "contain";
+    const stageBackground = isContainedImage
+      ? slideContent.imageBackdrop === "black"
+        ? "#000000"
+        : slideContent.imageBackdrop === "ambient_blur"
+          ? "#081428"
+          : bgConfig.stageStyle
+      : bgConfig.stageStyle;
 
     return (
       <div
@@ -579,16 +594,45 @@ export function ProjectionStage({
         data-projection-slide-type="custom"
         data-font-scale={state.font_scale}
         data-projection-chrome={slideContent.chromeStyle}
-        style={{ background: bgConfig.stageStyle }}
+        data-projection-image-fit={hasImage ? slideContent.imageFit : undefined}
+        data-projection-image-backdrop={
+          hasImage ? slideContent.imageBackdrop : undefined
+        }
+        style={{ background: stageBackground }}
         className={`${stageSizeClass} flex flex-col justify-between text-white ${
           slideContent.chromeStyle === "image_only"
             ? ""
             : "px-[3.5cqw] py-[3.5cqh]"
         }`}
       >
-        {slideContent.backgroundImageUrl ? (
+        {slideContent.backgroundImageUrl && isContainedImage ? (
+          <>
+            {slideContent.imageBackdrop === "ambient_blur" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                data-testid="projection-slide-backdrop"
+                src={slideContent.backgroundImageUrl}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                className="pointer-events-none absolute inset-0 z-0 size-full scale-110 object-cover blur-[2.2cqw] brightness-[0.38] transform-gpu"
+              />
+            ) : null}
+            <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center p-[2.5cqh]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                data-testid="projection-slide-image"
+                src={slideContent.backgroundImageUrl}
+                alt=""
+                aria-hidden="true"
+                className="relative h-full w-full object-contain drop-shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
+              />
+            </div>
+          </>
+        ) : slideContent.backgroundImageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
+            data-testid="projection-slide-image"
             src={slideContent.backgroundImageUrl}
             alt=""
             aria-hidden="true"
@@ -600,7 +644,7 @@ export function ProjectionStage({
           <div
             aria-hidden="true"
             style={{ backgroundColor: `rgba(8, 20, 40, ${scrimAlpha})` }}
-            className="absolute inset-0 z-0"
+            className="pointer-events-none absolute inset-0 z-[2]"
           />
         ) : null}
 
