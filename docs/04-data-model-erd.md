@@ -204,7 +204,7 @@ Every table uses **separate policies explicitly scoped `TO anon` and `TO authent
 
 ### 5.1 Indexes & Trigger
 - `public.set_updated_at()` (`SECURITY INVOKER`, `SET search_path = ''`) attached to `admin_profiles`, `sermons`, `events`, `testimonies`, `hymns`, and `live_projection_state`.
-- `public.live_projection_state` is added to publication `supabase_realtime` (`id = 1` singleton row).
+- `public.live_projection_state` is added to publication `supabase_realtime` (`id = 1` singleton row), enforcing `slide_type IN ('title', 'stanza', 'chorus', 'notice', 'custom', 'video', 'anthem')` (reusing `stanza_index` `0..8` for the built-in 9-slide Church Anthem) and `font_scale IN ('normal', 'large', 'xlarge', 'xxlarge')`.
 - B-tree indexes: `sermons(is_published, sermon_date DESC)`, `events(is_published, start_at)`, `gallery_items(is_published, display_order, created_at DESC)`, `hymns(hymn_number ASC) WHERE is_published = true`, `hymns(is_published, updated_at DESC)`, `hymns(created_by)`, `live_projection_state(active_hymn_number)`, `live_projection_state(updated_by)`, `testimonies(status, consent_publish_online, created_at DESC)`, `testimonies(status, consent_read_in_service, is_read_in_service)`, `prayer_requests(status, created_at DESC)`, `contact_messages(status, created_at DESC)`, `private.rate_limits(window_start)`.
 
 ### 5.2 Storage Buckets (`storage.buckets` + `storage.objects`)

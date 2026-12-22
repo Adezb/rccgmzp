@@ -46,6 +46,11 @@ import {
   type ProjectionBroadcastPayload,
 } from "@/lib/projection/channel";
 import {
+  clampChurchAnthemIndex,
+  getNextChurchAnthemIndex,
+  getPrevChurchAnthemIndex,
+} from "@/lib/projection/church-anthem";
+import {
   getNextCustomSlideId,
   getPrevCustomSlideId,
 } from "@/lib/projection/slides";
@@ -87,7 +92,9 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 function getInitialWorkspaceTab(state: LiveProjectionSnapshot): WorkspaceTab {
-  if (state.slide_type === "custom") return "slides";
+  if (state.slide_type === "custom" || state.slide_type === "anthem") {
+    return "slides";
+  }
   if (state.slide_type === "video") return "video";
   return "hymns";
 }
@@ -400,6 +407,20 @@ export function PresenterConsoleClient({
 
   const handleNextSlide = useCallback(() => {
     const current = stateRef.current;
+    if (current.slide_type === "anthem") {
+      const nextIdx = getNextChurchAnthemIndex(current.stanza_index);
+      commitStateChange((prev) => ({
+        ...prev,
+        slide_type: "anthem",
+        stanza_index: nextIdx,
+        mode:
+          prev.mode === "logo" || prev.mode === "blank"
+            ? "fullscreen"
+            : prev.mode,
+      }));
+      return;
+    }
+
     if (
       current.slide_type === "custom" &&
       current.custom_slides.length > 0
@@ -447,6 +468,16 @@ export function PresenterConsoleClient({
 
   const handlePrevSlide = useCallback(() => {
     const current = stateRef.current;
+    if (current.slide_type === "anthem") {
+      const prevIdx = getPrevChurchAnthemIndex(current.stanza_index);
+      commitStateChange((prev) => ({
+        ...prev,
+        slide_type: "anthem",
+        stanza_index: prevIdx,
+      }));
+      return;
+    }
+
     if (
       current.slide_type === "custom" &&
       current.custom_slides.length > 0
@@ -682,6 +713,22 @@ export function PresenterConsoleClient({
     );
   }
 
+  function handleProjectAnthemSlide(slideIndex: number) {
+    const clamped = clampChurchAnthemIndex(slideIndex);
+    commitStateChange(
+      (prev) => ({
+        ...prev,
+        slide_type: "anthem",
+        stanza_index: clamped,
+        mode:
+          prev.mode === "logo" || prev.mode === "blank"
+            ? "fullscreen"
+            : prev.mode,
+      }),
+      true
+    );
+  }
+
   function handleDeleteCustomSlide(slideId: string) {
     commitStateChange((prev) => {
       const idx = prev.custom_slides.findIndex((s) => s.id === slideId);
@@ -824,6 +871,7 @@ export function PresenterConsoleClient({
       state.slide_type === "stanza" ||
       state.slide_type === "chorus");
   const isCustomSlideLive = isStageLive && state.slide_type === "custom";
+  const isAnthemLive = isStageLive && state.slide_type === "anthem";
   const isVideoLive =
     state.mode === "fullscreen" &&
     state.slide_type === "video" &&
@@ -846,7 +894,7 @@ export function PresenterConsoleClient({
       id: "slides",
       label: "Service Slides",
       icon: Layers,
-      isLive: isCustomSlideLive,
+      isLive: isCustomSlideLive || isAnthemLive,
       countBadge: state.custom_slides.length,
     },
     {
@@ -1072,6 +1120,7 @@ export function PresenterConsoleClient({
                 { id: "normal", label: "Normal" },
                 { id: "large", label: "Large" },
                 { id: "xlarge", label: "XL" },
+                { id: "xxlarge", label: "XXL" },
               ] as ReadonlyArray<{ id: FontScale; label: string }>
             ).map((scale) => (
               <button
@@ -1137,7 +1186,7 @@ export function PresenterConsoleClient({
       </Card>
 
       {/* 3-Zone Workspace Grid */}
-      <div className="grid gap-5 lg:grid-cols-[310px_1fr_340px]">
+      <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_285px] xl:grid-cols-[280px_minmax(0,1fr)_315px]">
         {/* Left Column: Sunday Service Queue & Quick Hymn Search */}
         <div className="space-y-4">
           <Card className="space-y-3 p-4">
@@ -1289,7 +1338,7 @@ export function PresenterConsoleClient({
             <div
               role="tablist"
               aria-label="Presenter workspace sections"
-              className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#0b1d3a]/15 bg-[#faf9f6] p-1"
+              className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#0b1d3a]/15 bg-[#faf9f6] p-1"
             >
               {WORKSPACE_TABS.map((tab, idx) => {
                 const Icon = tab.icon;
@@ -1308,14 +1357,14 @@ export function PresenterConsoleClient({
                     tabIndex={selected ? 0 : -1}
                     onClick={() => setActiveTab(tab.id)}
                     onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                    className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold transition sm:text-sm ${
+                    className={`inline-flex min-h-11 min-w-fit flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold whitespace-nowrap transition xl:text-[13px] ${
                       selected
                         ? "bg-[#0b1d3a] text-[#f3e4b2] shadow-xs"
                         : "text-[#0b1d3a] hover:bg-white"
                     }`}
                   >
                     <Icon aria-hidden="true" className="size-4 shrink-0" />
-                    <span className="truncate">{tab.label}</span>
+                    <span>{tab.label}</span>
                     {typeof tab.countBadge === "number" &&
                     tab.countBadge > 0 ? (
                       <span
@@ -1528,9 +1577,15 @@ export function PresenterConsoleClient({
                   slides={state.custom_slides}
                   activeSlideId={state.active_custom_slide_id}
                   isCustomSlideLive={isCustomSlideLive}
+                  isAnthemLive={isAnthemLive}
+                  activeAnthemIndex={clampChurchAnthemIndex(state.stanza_index)}
+                  initialAnthemOpen={state.slide_type === "anthem"}
                   onSaveSlides={handleSaveCustomSlides}
                   onProjectSlide={handleProjectCustomSlide}
                   onDeleteSlide={handleDeleteCustomSlide}
+                  onProjectAnthemSlide={handleProjectAnthemSlide}
+                  onPrevAnthemSlide={handlePrevSlide}
+                  onNextAnthemSlide={handleNextSlide}
                 />
               </div>
             ) : null}

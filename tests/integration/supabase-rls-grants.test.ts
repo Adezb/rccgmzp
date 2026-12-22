@@ -414,6 +414,22 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
 
       expect(videoErr).toBeNull();
       expect(videoUpdated?.slide_type).toBe("video");
+
+      const { data: anthemUpdated, error: anthemErr } = await adminClient
+        .from("live_projection_state")
+        .update({
+          slide_type: "anthem",
+          stanza_index: 8,
+          font_scale: "xxlarge",
+        })
+        .eq("id", 1)
+        .select("slide_type, stanza_index, font_scale")
+        .single();
+
+      expect(anthemErr).toBeNull();
+      expect(anthemUpdated?.slide_type).toBe("anthem");
+      expect(anthemUpdated?.stanza_index).toBe(8);
+      expect(anthemUpdated?.font_scale).toBe("xxlarge");
     } finally {
       if (originalRow) {
         await adminClient

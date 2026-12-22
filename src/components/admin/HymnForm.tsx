@@ -39,7 +39,7 @@ export function HymnForm({ action, initialHymn, submitLabel }: HymnFormProps) {
   return (
     <form
       action={formAction}
-      className="space-y-6 rounded-2xl border border-[#0b1d3a]/15 bg-white p-6 shadow-xs"
+      className="max-w-5xl space-y-6 rounded-2xl border border-[#0b1d3a]/15 bg-white p-6 shadow-xs"
     >
       {state.error ? (
         <div

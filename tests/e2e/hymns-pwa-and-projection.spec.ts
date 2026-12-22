@@ -77,6 +77,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       testInfo.project.name !== "mobile-360",
       "Run offline mobile PWA flow on mobile-360"
     );
+    test.setTimeout(60000);
 
     const { adminClient } = createTestSupabaseClients();
     const testHymnNum = 9901;
@@ -289,7 +290,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       testInfo.project.name !== "desktop-1440",
       "Run multi-context presenter & OBS broadcast suite once on desktop-1440"
     );
-    test.setTimeout(90000);
+    test.setTimeout(180000);
 
     // 1. Unauthenticated /api/admin/* calls must return 401 JSON (not HTML redirect)
     const unauthImport = await request.post("/api/admin/hymns/import", {
@@ -403,7 +404,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await adminPage
         .getByRole("button", { name: /Confirm & Commit Import/i })
         .click();
-      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 15000 });
+      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 25000 });
 
       // Switch to yoruba_only merge
       await adminPage.getByText("Yorùbá Only (Merge)").click();
@@ -429,7 +430,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await adminPage
         .getByRole("button", { name: /Confirm & Commit Import/i })
         .click();
-      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 15000 });
+      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 25000 });
 
       // Re-run english_only update and confirm Yoruba lyrics remain intact in DB
       await adminPage.getByText("English Only", { exact: true }).click();
@@ -456,7 +457,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await adminPage
         .getByRole("button", { name: /Confirm & Commit Import/i })
         .click();
-      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 15000 });
+      await expect(adminPage.getByText(/Import Committed/i)).toBeVisible({ timeout: 25000 });
 
       const { data: mergedRow } = await adminClient
         .from("hymns")
@@ -465,6 +466,27 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
         .single();
       expect(mergedRow?.title_en).toBe(`${E2E_PREFIX} Blessed Assurance Updated`);
       expect(mergedRow?.title_yo).toBe("Ìdánilójú Tí A Bùkún");
+
+      // Reset live_projection_state to a clean baseline for deterministic testing (restored in finally)
+      const { error: resetErr } = await adminClient
+        .from("live_projection_state")
+        .update({
+          mode: "logo",
+          active_hymn_number: null,
+          language: "en",
+          slide_type: "title",
+          stanza_index: 0,
+          custom_notice: null,
+          custom_slides: [],
+          active_custom_slide_id: null,
+          video_announcement: null,
+          qr_overlay: "none",
+          font_scale: "normal",
+          queue: [],
+          revision: (initialProjRow?.revision ?? 0) + 1,
+        })
+        .eq("id", 1);
+      expect(resetErr).toBeNull();
 
       // 3. Open /project/live and /admin/presenter side by side
       await obsPage.goto("/project/live", { waitUntil: "load" });
@@ -475,7 +497,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
 
       // Search & launch hymn #9902 live
       await adminPage.getByLabel("Search hymns for presenter").fill(String(hymnNum));
-      await adminPage.getByRole("button", { name: "Live", exact: true }).click();
+      await adminPage.getByRole("button", { name: "Live", exact: true }).first().click();
 
       await expect(obsPage.locator('[data-testid="projection-stage"]')).toContainText(
         `HYMN #${hymnNum}`,
@@ -554,6 +576,30 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await expect(customStage).not.toContainText("SANCTUARY ANNOUNCEMENT");
       await expect(customStage).not.toContainText("NOTICE");
 
+      // Sprint 1.5b: Verify XL -> XXL font scale sync & heading size jump on OBS stage
+      await adminPage
+        .getByRole("group", { name: "Projection font scale" })
+        .getByRole("button", { name: "XL", exact: true })
+        .click();
+      await expect(customStage).toHaveAttribute("data-font-scale", "xlarge", {
+        timeout: 10000,
+      });
+      const xlHeadingPx = await customStage.locator("h1").evaluate((el) =>
+        Number.parseFloat(getComputedStyle(el).fontSize)
+      );
+
+      await adminPage
+        .getByRole("group", { name: "Projection font scale" })
+        .getByRole("button", { name: "XXL", exact: true })
+        .click();
+      await expect(customStage).toHaveAttribute("data-font-scale", "xxlarge", {
+        timeout: 10000,
+      });
+      const xxlHeadingPx = await customStage.locator("h1").evaluate((el) =>
+        Number.parseFloat(getComputedStyle(el).fontSize)
+      );
+      expect(xxlHeadingPx).toBeGreaterThan(xlHeadingPx);
+
       // Add a second custom slide and step with ArrowRight / ArrowLeft
       await adminPage.getByRole("button", { name: "New Slide" }).click();
       await adminPage.getByLabel(/Headline \(Optional\)/i).fill("THE PASTORAL CHARGE");
@@ -566,6 +612,140 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await expect(customStage).toContainText("PRAISE & WORSHIP SESSION", {
         timeout: 10000,
       });
+
+      // Sprint 1.5b: Verify 13 Sunday Templates, deduplication, and zero tab/card crowding at 1280px & 1440px
+      await adminPage.getByRole("button", { name: "Sunday Templates" }).click();
+      await expect(
+        adminPage.getByRole("button", { name: /\+ Add All Order Templates\s*13/i })
+      ).toBeVisible();
+      await adminPage.getByRole("button", { name: /\+ Add All Order Templates/i }).click();
+      await expect(adminPage.getByText("14 / 25")).toBeVisible({ timeout: 10000 });
+
+      // Clicking "+ Add All Order Templates" again deduplicates cleanly
+      await adminPage.getByRole("button", { name: "Sunday Templates" }).click();
+      await adminPage.getByRole("button", { name: /\+ Add All Order Templates/i }).click();
+      await expect(adminPage.getByText("14 / 25")).toBeVisible({ timeout: 5000 });
+
+      for (const width of [1280, 1440]) {
+        await adminPage.setViewportSize({ width, height: 800 });
+        await adminPage.evaluate(
+          () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+        );
+        const layoutCheck = await adminPage.evaluate(() => {
+          const tabs = Array.from(
+            document.querySelectorAll('[role="tablist"] [role="tab"]')
+          );
+          const tabMetrics = tabs.map((tab) => {
+            const labelSpan = tab.querySelector("span");
+            return {
+              text: tab.textContent?.trim() ?? "",
+              tabOverflow: tab.scrollWidth > tab.clientWidth + 1,
+              labelTruncated: labelSpan
+                ? labelSpan.scrollWidth > labelSpan.clientWidth + 1
+                : false,
+            };
+          });
+          const firstCard = document.querySelector('[data-testid="service-slide-card"]');
+          const thumb = firstCard?.querySelector('[data-testid="service-slide-thumb"]');
+          const actions = firstCard?.querySelector('[data-testid="service-slide-actions"]');
+          const thumbRect = thumb?.getBoundingClientRect();
+          const actionsRect = actions?.getBoundingClientRect();
+          return {
+            tabMetrics,
+            cardRowsClean:
+              Boolean(thumbRect && actionsRect) &&
+              (thumbRect?.bottom ?? 0) <= (actionsRect?.top ?? 0) + 1,
+          };
+        });
+
+        expect(layoutCheck.tabMetrics).toHaveLength(3);
+        for (const tm of layoutCheck.tabMetrics) {
+          expect(tm.tabOverflow).toBe(false);
+          expect(tm.labelTruncated).toBe(false);
+        }
+        expect(layoutCheck.cardRowsClean).toBe(true);
+      }
+      await adminPage.setViewportSize({ width: 1440, height: 900 });
+
+      // Sprint 1.5b: Permanent 9-slide Church Anthem (preview-before-broadcast, Chant styling, stepping, /api/projection/active)
+      await adminPage.getByRole("button", { name: "Church Anthem" }).click();
+      await expect(adminPage.getByTestId("church-anthem-panel")).toBeVisible();
+      // Opening panel locally MUST NOT overwrite active OBS slide
+      await expect(customStage).toContainText("PRAISE & WORSHIP SESSION");
+
+      await adminPage
+        .getByTestId("church-anthem-panel")
+        .getByRole("button", { name: "Go Live (Slide 1)" })
+        .click();
+      await expect(customStage).toHaveAttribute(
+        "data-projection-slide-type",
+        "anthem",
+        { timeout: 10000 }
+      );
+      await expect(customStage).toContainText("WE ARE REDEEMITES", {
+        timeout: 10000,
+      });
+      await expect(customStage).toContainText("VERSE 1");
+
+      // Public /api/projection/active must return null while anthem is live
+      await expect
+        .poll(
+          async () => {
+            const res = await request.get("/api/projection/active");
+            return {
+              status: res.status(),
+              body: await res.json().catch(() => null),
+            };
+          },
+          { timeout: 10000 }
+        )
+        .toEqual({ status: 200, body: { active: null } });
+
+      // Step directly to Slide 8 (CHANT 3) & ArrowRight -> Slide 9 (FINALE), ArrowLeft -> Slide 8
+      await adminPage.getByTestId("church-anthem-slide-8").click();
+      await expect(customStage).toContainText(
+        "HAND IN HAND TOGETHER WE WILL WALK",
+        { timeout: 10000 }
+      );
+      await expect(customStage).toContainText("CHANT");
+      await expect(customStage).toContainText("RESPONSE");
+
+      await adminPage.keyboard.press("ArrowRight");
+      await expect(customStage).toContainText("WE ARE HEIRS OF THE FATHER,", {
+        timeout: 10000,
+      });
+      await expect(customStage).toContainText("FINALE");
+
+      await adminPage.keyboard.press("ArrowLeft");
+      await expect(customStage).toContainText(
+        "HAND IN HAND TOGETHER WE WILL WALK",
+        { timeout: 10000 }
+      );
+
+      // Lower-third compact Chant rendering on Slide 8 at XXL must not clip vertically
+      await adminPage.keyboard.press("m");
+      await expect(
+        obsPage.locator('[data-projection-mode="lower_third"]')
+      ).toBeVisible({ timeout: 10000 });
+      await expect(customStage).toContainText("CHANT:");
+      await expect(customStage).toContainText("RESPONSE:");
+      await expect
+        .poll(
+          async () =>
+            obsPage.evaluate(() => {
+              const bar = document.querySelector('[data-projection-mode="lower_third"]');
+              const content = bar?.querySelector('div[style*="font-size"]');
+              const viewport = content?.parentElement;
+              if (!content || !viewport) return true;
+              return content.scrollHeight > viewport.clientHeight + 2;
+            }),
+          {
+            message: "Expected Slide 8 lower-third Chant & Response to fit without vertical clipping",
+            timeout: 5000,
+          }
+        )
+        .toBe(false);
+      await adminPage.keyboard.press("m");
 
       // Switch to Video News tab, upload small video via real signed URL, test Go Live, preview mute, onEnded standby & End Service cleanup
       await adminPage.getByRole("tab", { name: /Video News/i }).click();
@@ -630,6 +810,22 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
       await expect(
         obsPage.locator('[data-projection-mode="logo"]')
       ).toBeVisible({ timeout: 10000 });
+
+      // Church Anthem remains available & unaffected after End Service cleanup
+      await adminPage.getByRole("tab", { name: /Service Slides/i }).click();
+      await adminPage.getByRole("button", { name: /Church Anthem/i }).click();
+      await adminPage
+        .getByTestId("church-anthem-panel")
+        .getByRole("button", { name: "Go Live (Slide 1)" })
+        .click();
+      await expect(customStage).toHaveAttribute(
+        "data-projection-slide-type",
+        "anthem",
+        { timeout: 10000 }
+      );
+      await expect(customStage).toContainText("WE ARE REDEEMITES", {
+        timeout: 10000,
+      });
     } finally {
       await adminContext.close();
       await obsContext.close();

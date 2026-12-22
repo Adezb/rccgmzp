@@ -31,7 +31,7 @@ export default async function AdminDashboardLayout({
       </a>
 
       <header className="sticky top-0 z-30 border-b border-[#0b1d3a]/15 bg-[#0b1d3a] text-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div className="flex flex-wrap items-center gap-3">
             <Link href="/admin" className="text-base font-bold tracking-tight text-white">
               RCCG Mount Zion Parish — Admin
@@ -61,7 +61,7 @@ export default async function AdminDashboardLayout({
         </div>
 
         <nav aria-label="Admin" className="border-t border-white/10 bg-[#16325c]">
-          <ul className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-6 py-2">
+          <ul className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-2 px-6 py-2">
             {ADMIN_LINKS.map((item) => (
               <li key={item.href}>
                 <Link
@@ -76,7 +76,7 @@ export default async function AdminDashboardLayout({
         </nav>
       </header>
 
-      <main id="admin-main" tabIndex={-1} className="mx-auto max-w-6xl px-6 py-8">
+      <main id="admin-main" tabIndex={-1} className="mx-auto max-w-[1400px] px-6 py-8">
         {children}
       </main>
     </div>

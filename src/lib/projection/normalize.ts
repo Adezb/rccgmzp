@@ -34,6 +34,23 @@ const VALID_PLAYBACK_STATUS = new Set<VideoPlaybackStatus>([
   "paused",
 ]);
 
+const VALID_SLIDE_TYPES = new Set<SlideType>([
+  "title",
+  "stanza",
+  "chorus",
+  "notice",
+  "custom",
+  "video",
+  "anthem",
+]);
+
+const VALID_FONT_SCALES = new Set<FontScale>([
+  "normal",
+  "large",
+  "xlarge",
+  "xxlarge",
+]);
+
 function asOptionalTrimmedString(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -185,19 +202,31 @@ export function mapProjectionRowToSnapshot(
       )
     : [];
 
+  const normalizedSlideType =
+    typeof row.slide_type === "string" &&
+    VALID_SLIDE_TYPES.has(row.slide_type as SlideType)
+      ? (row.slide_type as SlideType)
+      : "title";
+
+  const normalizedFontScale =
+    typeof row.font_scale === "string" &&
+    VALID_FONT_SCALES.has(row.font_scale as FontScale)
+      ? (row.font_scale as FontScale)
+      : "normal";
+
   return {
     id: row.id,
     mode: (row.mode as ProjectionMode) || "logo",
     active_hymn_number: row.active_hymn_number,
     language: (row.language as ProjectionLanguage) || "en",
-    slide_type: (row.slide_type as SlideType) || "title",
+    slide_type: normalizedSlideType,
     stanza_index: row.stanza_index,
     custom_notice: parsedNotice,
     custom_slides: parseCustomSlides(row.custom_slides),
     active_custom_slide_id: asOptionalTrimmedString(row.active_custom_slide_id),
     video_announcement: parseVideoAnnouncement(row.video_announcement),
     qr_overlay: (row.qr_overlay as QrOverlayType) || "none",
-    font_scale: (row.font_scale as FontScale) || "normal",
+    font_scale: normalizedFontScale,
     queue: parsedQueue,
     revision: Number(row.revision) || 0,
     updated_at: row.updated_at,

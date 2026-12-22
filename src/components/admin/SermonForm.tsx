@@ -167,7 +167,7 @@ export function SermonForm({
   return (
     <form
       action={formAction}
-      className="space-y-8 rounded-2xl border border-[#0b1d3a]/15 bg-white p-6 shadow-xs sm:p-8"
+      className="max-w-5xl space-y-8 rounded-2xl border border-[#0b1d3a]/15 bg-white p-6 shadow-xs sm:p-8"
       noValidate
     >
       {state.error ? (

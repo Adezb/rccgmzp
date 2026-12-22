@@ -6,6 +6,7 @@ import {
   Copy,
   ImagePlus,
   Layers,
+  Music2,
   Pencil,
   Play,
   Plus,
@@ -15,8 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ChurchAnthemPanel } from "@/components/admin/presenter/ChurchAnthemPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/ToastRegion";
 import { uploadFileToSignedUrl } from "@/lib/media/upload-signed";
 import {
   CUSTOM_SLIDE_BACKGROUND_PRESETS,
@@ -24,6 +27,7 @@ import {
   CUSTOM_SLIDE_KICKER_PRESETS,
   MAX_CUSTOM_SLIDES,
   SUNDAY_ORDER_TEMPLATES,
+  computeTemplatesToAdd,
   createBlankCustomSlide,
   createSlideFromTemplate,
   generateCustomSlideId,
@@ -43,12 +47,18 @@ interface ServiceSlidesTabProps {
   slides: CustomSlide[];
   activeSlideId: string | null;
   isCustomSlideLive: boolean;
+  isAnthemLive: boolean;
+  activeAnthemIndex: number;
+  initialAnthemOpen?: boolean;
   onSaveSlides: (
     nextSlides: CustomSlide[],
     projectSlideId?: string | null
   ) => void;
   onProjectSlide: (slideId: string) => void;
   onDeleteSlide: (slideId: string) => void;
+  onProjectAnthemSlide: (index: number) => void;
+  onPrevAnthemSlide: () => void;
+  onNextAnthemSlide: () => void;
 }
 
 function getSlideDisplayTitle(slide: CustomSlide): string {
@@ -74,16 +84,24 @@ export function ServiceSlidesTab({
   slides,
   activeSlideId,
   isCustomSlideLive,
+  isAnthemLive,
+  activeAnthemIndex,
+  initialAnthemOpen = false,
   onSaveSlides,
   onProjectSlide,
   onDeleteSlide,
+  onProjectAnthemSlide,
+  onPrevAnthemSlide,
+  onNextAnthemSlide,
 }: ServiceSlidesTabProps) {
+  const { showToast } = useToast();
   const [editingIsNew, setEditingIsNew] = useState(false);
   const [draft, setDraft] = useState<CustomSlide | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [anthemPanelOpen, setAnthemPanelOpen] = useState(initialAnthemOpen);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const tempUploadedPathRef = useRef<string | null>(null);
 
@@ -131,24 +149,56 @@ export function ServiceSlidesTab({
   }
 
   function handleAddAllSundayTemplates() {
-    const remainingSlots = MAX_CUSTOM_SLIDES - slides.length;
-    if (remainingSlots <= 0) {
+    const plan = computeTemplatesToAdd(
+      slides,
+      SUNDAY_ORDER_TEMPLATES,
+      MAX_CUSTOM_SLIDES
+    );
+
+    if (plan.isFull) {
       setDraftError(`Maximum ${MAX_CUSTOM_SLIDES} service slides reached.`);
+      setTemplateMenuOpen(false);
+      showToast({
+        tone: "info",
+        title: "Service slide deck is full",
+        description: `All ${MAX_CUSTOM_SLIDES} slots are already in use.`,
+      });
       return;
     }
-    const existingHeadings = new Set(
-      slides.map((s) => (s.heading ?? "").toUpperCase())
-    );
-    const missing = SUNDAY_ORDER_TEMPLATES.filter(
-      (t) => !existingHeadings.has(t.heading.toUpperCase())
-    );
-    const toAdd = (
-      missing.length > 0 ? missing : SUNDAY_ORDER_TEMPLATES
-    ).slice(0, remainingSlots);
-    const created = toAdd.map(createSlideFromTemplate);
-    onSaveSlides([...slides, ...created]);
+
+    if (plan.addedCount === 0) {
+      setDraftError(null);
+      setTemplateMenuOpen(false);
+      showToast({
+        tone: "info",
+        title: "All order templates already present",
+        description: `All ${plan.alreadyPresentCount} Sunday templates are already in your deck.`,
+      });
+      return;
+    }
+
+    onSaveSlides([...slides, ...plan.toAdd]);
     setTemplateMenuOpen(false);
     setDraftError(null);
+
+    const summaryParts: string[] = [];
+    if (plan.alreadyPresentCount > 0) {
+      summaryParts.push(`${plan.alreadyPresentCount} already present`);
+    }
+    if (plan.skippedDueToCap > 0) {
+      summaryParts.push(
+        `${plan.skippedDueToCap} skipped at ${MAX_CUSTOM_SLIDES}-slide cap`
+      );
+    }
+
+    showToast({
+      tone: "success",
+      title: `Added ${plan.addedCount} template${plan.addedCount === 1 ? "" : "s"}`,
+      description:
+        summaryParts.length > 0
+          ? summaryParts.join(" · ")
+          : "Sunday Order-of-Service deck updated.",
+    });
   }
 
   function handleAddSingleTemplate(index: number) {
@@ -352,6 +402,32 @@ export function ServiceSlidesTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={anthemPanelOpen}
+            onClick={() => {
+              setTemplateMenuOpen(false);
+              setAnthemPanelOpen((prev) => !prev);
+            }}
+            className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+              isAnthemLive || anthemPanelOpen
+                ? "border-[#c59b27] bg-[#0b1d3a] text-[#f3e4b2] shadow-xs hover:bg-[#16325c]"
+                : "border-[#c59b27]/65 bg-[#f3e4b2]/35 text-[#0b1d3a] hover:bg-[#f3e4b2]/65"
+            }`}
+          >
+            <Music2
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-[#c59b27]"
+            />
+            <span>Church Anthem</span>
+            {isAnthemLive ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#c59b27] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0b1d3a]">
+                <span className="size-1.5 rounded-full bg-[#0b1d3a]" />
+                ON AIR
+              </span>
+            ) : null}
+          </button>
+
           <div className="relative">
             <Button
               variant="secondary"
@@ -365,16 +441,16 @@ export function ServiceSlidesTab({
             </Button>
 
             {templateMenuOpen ? (
-              <div className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-[#0b1d3a]/20 bg-white p-2 shadow-xl">
+              <div className="absolute right-0 z-30 mt-2 w-68 rounded-xl border border-[#0b1d3a]/20 bg-white p-2 shadow-xl">
                 <button
                   type="button"
                   onClick={handleAddAllSundayTemplates}
                   className="mb-1.5 flex w-full items-center justify-between rounded-lg bg-[#0b1d3a] px-3 py-2 text-start text-xs font-bold text-[#f3e4b2] hover:bg-[#16325c]"
                 >
                   <span>+ Add All Order Templates</span>
-                  <span>8</span>
+                  <span>{SUNDAY_ORDER_TEMPLATES.length}</span>
                 </button>
-                <div className="max-h-60 space-y-1 overflow-y-auto">
+                <div className="max-h-72 space-y-1 overflow-y-auto">
                   {SUNDAY_ORDER_TEMPLATES.map((tpl, idx) => (
                     <button
                       key={tpl.label}
@@ -411,6 +487,17 @@ export function ServiceSlidesTab({
         >
           {draftError}
         </div>
+      ) : null}
+
+      {anthemPanelOpen ? (
+        <ChurchAnthemPanel
+          isAnthemLive={isAnthemLive}
+          activeAnthemIndex={activeAnthemIndex}
+          onProjectSlide={onProjectAnthemSlide}
+          onPrevSlide={onPrevAnthemSlide}
+          onNextSlide={onNextAnthemSlide}
+          onClose={() => setAnthemPanelOpen(false)}
+        />
       ) : null}
 
       {/* Draft-Isolated Slide Editor */}
@@ -794,14 +881,18 @@ export function ServiceSlidesTab({
             return (
               <li
                 key={slide.id}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition ${
+                data-testid="service-slide-card"
+                className={`flex flex-col gap-2.5 rounded-xl border p-3 transition ${
                   isLive
                     ? "border-[#c59b27] bg-[#0b1d3a] text-white ring-2 ring-[#c59b27]"
                     : "border-[#0b1d3a]/15 bg-white text-[#0b1d3a]"
                 }`}
               >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <div className="relative h-11 w-18 shrink-0 overflow-hidden rounded-lg border border-white/20">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    data-testid="service-slide-thumb"
+                    className="relative h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-white/20"
+                  >
                     {slide.background_image_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -852,7 +943,10 @@ export function ServiceSlidesTab({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  data-testid="service-slide-actions"
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-current/12 pt-2"
+                >
                   <button
                     type="button"
                     onClick={() => onProjectSlide(slide.id)}
@@ -866,53 +960,55 @@ export function ServiceSlidesTab({
                     <span>{isLive ? "Live" : "Go Live"}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => openEditSlide(slide)}
-                    aria-label={`Edit ${getSlideDisplayTitle(slide)}`}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 hover:bg-black/10"
-                  >
-                    <Pencil aria-hidden="true" className="size-3.5" />
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditSlide(slide)}
+                      aria-label={`Edit ${getSlideDisplayTitle(slide)}`}
+                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 hover:bg-black/10"
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => handleMoveSlide(idx, -1)}
-                    aria-label={`Move ${getSlideDisplayTitle(slide)} up`}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 disabled:opacity-30"
-                  >
-                    <ArrowUp aria-hidden="true" className="size-3.5" />
-                  </button>
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveSlide(idx, -1)}
+                      aria-label={`Move ${getSlideDisplayTitle(slide)} up`}
+                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 disabled:opacity-30"
+                    >
+                      <ArrowUp aria-hidden="true" className="size-3.5" />
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={idx === slides.length - 1}
-                    onClick={() => handleMoveSlide(idx, 1)}
-                    aria-label={`Move ${getSlideDisplayTitle(slide)} down`}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 disabled:opacity-30"
-                  >
-                    <ArrowDown aria-hidden="true" className="size-3.5" />
-                  </button>
+                    <button
+                      type="button"
+                      disabled={idx === slides.length - 1}
+                      onClick={() => handleMoveSlide(idx, 1)}
+                      aria-label={`Move ${getSlideDisplayTitle(slide)} down`}
+                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 disabled:opacity-30"
+                    >
+                      <ArrowDown aria-hidden="true" className="size-3.5" />
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={slides.length >= MAX_CUSTOM_SLIDES}
-                    onClick={() => handleDuplicateSlide(slide)}
-                    aria-label={`Duplicate ${getSlideDisplayTitle(slide)}`}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 disabled:opacity-30"
-                  >
-                    <Copy aria-hidden="true" className="size-3.5" />
-                  </button>
+                    <button
+                      type="button"
+                      disabled={slides.length >= MAX_CUSTOM_SLIDES}
+                      onClick={() => handleDuplicateSlide(slide)}
+                      aria-label={`Duplicate ${getSlideDisplayTitle(slide)}`}
+                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 disabled:opacity-30"
+                    >
+                      <Copy aria-hidden="true" className="size-3.5" />
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSlide(slide.id)}
-                    aria-label={`Delete ${getSlideDisplayTitle(slide)}`}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 hover:bg-[#8b1e2d] hover:text-white"
-                  >
-                    <Trash2 aria-hidden="true" className="size-3.5" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSlide(slide.id)}
+                      aria-label={`Delete ${getSlideDisplayTitle(slide)}`}
+                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-current/20 hover:bg-[#8b1e2d] hover:text-white"
+                    >
+                      <Trash2 aria-hidden="true" className="size-3.5" />
+                    </button>
+                  </div>
                 </div>
               </li>
             );

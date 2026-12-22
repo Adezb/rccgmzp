@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CHURCH_ANTHEM_SLIDE_COUNT } from "@/lib/projection/church-anthem";
 import { MAX_CUSTOM_SLIDES } from "@/lib/projection/slides";
 
 export const PROJECTION_MEDIA_BUCKET = "projection-media";
@@ -34,9 +35,10 @@ export const SLIDE_TYPES = [
   "notice",
   "custom",
   "video",
+  "anthem",
 ] as const;
 export const QR_OVERLAYS = ["none", "hymns", "give", "testimonies"] as const;
-export const FONT_SCALES = ["normal", "large", "xlarge"] as const;
+export const FONT_SCALES = ["normal", "large", "xlarge", "xxlarge"] as const;
 
 export const CUSTOM_SLIDE_CHROME_STYLES = [
   "branded_header",
@@ -237,32 +239,45 @@ export const videoAnnouncementSchema = z
     }
   });
 
-export const projectionStatePatchSchema = z.object({
-  mode: projectionModeSchema,
-  active_hymn_number: z.number().int().min(1).max(9999).nullable(),
-  language: projectionLanguageSchema,
-  slide_type: slideTypeSchema,
-  stanza_index: z.number().int().min(0).max(99),
-  custom_notice: customNoticeSchema.nullable(),
-  custom_slides: z
-    .array(customSlideSchema)
-    .max(MAX_CUSTOM_SLIDES, `Maximum ${MAX_CUSTOM_SLIDES} service slides allowed.`)
-    .default([]),
-  active_custom_slide_id: z
-    .union([z.string(), z.null(), z.undefined()])
-    .transform((val) => {
-      if (typeof val !== "string") return null;
-      const trimmed = val.trim();
-      return trimmed.length > 0 ? trimmed : null;
-    })
-    .pipe(z.string().max(64).nullable())
-    .default(null),
-  video_announcement: videoAnnouncementSchema.nullable().default(null),
-  qr_overlay: qrOverlaySchema,
-  font_scale: fontScaleSchema,
-  queue: z.array(z.number().int().min(1).max(9999)).max(50),
-  revision: z.number().int().nonnegative(),
-});
+export const projectionStatePatchSchema = z
+  .object({
+    mode: projectionModeSchema,
+    active_hymn_number: z.number().int().min(1).max(9999).nullable(),
+    language: projectionLanguageSchema,
+    slide_type: slideTypeSchema,
+    stanza_index: z.number().int().min(0).max(99),
+    custom_notice: customNoticeSchema.nullable(),
+    custom_slides: z
+      .array(customSlideSchema)
+      .max(MAX_CUSTOM_SLIDES, `Maximum ${MAX_CUSTOM_SLIDES} service slides allowed.`)
+      .default([]),
+    active_custom_slide_id: z
+      .union([z.string(), z.null(), z.undefined()])
+      .transform((val) => {
+        if (typeof val !== "string") return null;
+        const trimmed = val.trim();
+        return trimmed.length > 0 ? trimmed : null;
+      })
+      .pipe(z.string().max(64).nullable())
+      .default(null),
+    video_announcement: videoAnnouncementSchema.nullable().default(null),
+    qr_overlay: qrOverlaySchema,
+    font_scale: fontScaleSchema,
+    queue: z.array(z.number().int().min(1).max(9999)).max(50),
+    revision: z.number().int().nonnegative(),
+  })
+  .superRefine((val, ctx) => {
+    if (
+      val.slide_type === "anthem" &&
+      val.stanza_index >= CHURCH_ANTHEM_SLIDE_COUNT
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["stanza_index"],
+        message: `Church Anthem slide index must be between 0 and ${CHURCH_ANTHEM_SLIDE_COUNT - 1}.`,
+      });
+    }
+  });
 
 export type ProjectionStatePatch = z.infer<typeof projectionStatePatchSchema>;
 

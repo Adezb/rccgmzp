@@ -58,7 +58,7 @@ export function QrOverlayCard({
 
   const positionClass =
     mode === "lower_third"
-      ? "bottom-[29cqh] right-[4cqw]"
+      ? "bottom-[31.5cqh] right-[4cqw]"
       : "bottom-[5cqh] right-[5cqw]";
 
   return (

@@ -6,8 +6,14 @@ import { QrOverlayCard } from "@/components/projection/QrOverlayCard";
 import { normalizeYorubaDisplay } from "@/lib/hymns/text";
 import {
   computeBaseSlideRem,
+  getFontScaleMultiplier,
   resolveHymnLanguageContent,
 } from "@/lib/projection/channel";
+import {
+  CHURCH_ANTHEM_SLIDE_COUNT,
+  flattenChurchAnthemLines,
+  getChurchAnthemSlide,
+} from "@/lib/projection/church-anthem";
 import { CUSTOM_SLIDE_BACKGROUND_PRESETS } from "@/lib/projection/slides";
 import type {
   CustomSlide,
@@ -41,6 +47,7 @@ export function ProjectionStage({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastVideoKeyRef = useRef<string | null>(null);
   const lastCommandSeqRef = useRef<number | null>(null);
+  const fitStepsRef = useRef(0);
 
   const [fitScale, setFitScale] = useState(1);
   const [endedVideoKey, setEndedVideoKey] = useState<string | null>(null);
@@ -94,6 +101,15 @@ export function ProjectionStage({
         title: state.custom_notice.heading,
         footerBadge: state.custom_notice.reference ?? null,
         lines: noticeLines.length > 0 ? noticeLines : [state.custom_notice.body],
+      };
+    }
+
+    if (state.slide_type === "anthem") {
+      const anthemSlide = getChurchAnthemSlide(state.stanza_index);
+      return {
+        kind: "anthem" as const,
+        slide: anthemSlide,
+        lines: flattenChurchAnthemLines(anthemSlide),
       };
     }
 
@@ -167,17 +183,20 @@ export function ProjectionStage({
     state.stanza_index,
   ]);
 
+  const scaleMult = getFontScaleMultiplier(state.font_scale);
+
   const baseRem = useMemo(() => {
     const lines =
       slideContent && slideContent.lines.length > 0
         ? slideContent.lines
-        : slideContent?.title
+        : slideContent && "title" in slideContent && slideContent.title
           ? [slideContent.title]
           : ["RCCG Mount Zion Parish"];
     return computeBaseSlideRem(lines, state.font_scale, state.mode);
   }, [slideContent, state.font_scale, state.mode]);
 
   useLayoutEffect(() => {
+    fitStepsRef.current = 0;
     setFitScale(1);
   }, [
     state.mode,
@@ -186,9 +205,12 @@ export function ProjectionStage({
     state.language,
     state.font_scale,
     state.active_hymn_number,
+    activeHymn?.updated_at,
     state.active_custom_slide_id,
+    activeCustomSlide?.kicker,
     activeCustomSlide?.heading,
     activeCustomSlide?.body,
+    activeCustomSlide?.footer_badge,
     activeCustomSlide?.chrome_style,
     state.custom_notice?.body,
     state.custom_notice?.heading,
@@ -200,11 +222,23 @@ export function ProjectionStage({
     if (!viewport || !content) return;
 
     const adjustScale = () => {
-      const available = viewport.clientHeight;
-      const needed = content.scrollHeight;
-      if (available > 0 && needed > available + 2) {
+      if (fitStepsRef.current >= 10) return;
+      const availH = viewport.clientHeight;
+      const availW = viewport.clientWidth;
+      const needH = content.scrollHeight;
+      const needW = content.scrollWidth;
+      const overflowH = availH > 0 && needH > availH + 2;
+      const overflowW = availW > 0 && needW > availW + 2;
+
+      if (overflowH || overflowW) {
+        const ratioH = overflowH ? availH / needH : 1;
+        const ratioW = overflowW ? availW / needW : 1;
+        const factor = Math.max(Math.min(ratioH, ratioW, 0.92), 0.78);
+        fitStepsRef.current += 1;
         setFitScale((prev) =>
-          prev > 0.52 ? Number((prev * 0.92).toFixed(3)) : prev
+          prev > 0.42
+            ? Math.max(0.42, Number((prev * factor).toFixed(3)))
+            : prev
         );
       }
     };
@@ -214,7 +248,7 @@ export function ProjectionStage({
     observer.observe(viewport);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [fitScale, slideContent, state.mode]);
+  }, [fitScale, slideContent, state.font_scale, state.mode]);
 
   // Video remote playback & strict preview mute enforcement
   useEffect(() => {
@@ -295,6 +329,8 @@ export function ProjectionStage({
       <div
         data-testid="projection-stage"
         data-projection-mode="blank"
+        data-projection-slide-type={state.slide_type}
+        data-font-scale={state.font_scale}
         className={`${stageSizeClass} bg-black`}
       />
     );
@@ -312,6 +348,7 @@ export function ProjectionStage({
         data-testid="projection-stage"
         data-projection-mode="fullscreen"
         data-projection-slide-type="video"
+        data-font-scale={state.font_scale}
         className={`${stageSizeClass} flex items-center justify-center bg-black`}
       >
         <video
@@ -347,6 +384,8 @@ export function ProjectionStage({
       <div
         data-testid="projection-stage"
         data-projection-mode="logo"
+        data-projection-slide-type={state.slide_type}
+        data-font-scale={state.font_scale}
         data-video-ended={isVideoEnded ? "true" : undefined}
         className={`${stageSizeClass} flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_top,#122b54_0%,#0b1d3a_45%,#081428_100%)] px-[5cqw] py-[5cqh] text-center text-white`}
       >
@@ -410,6 +449,10 @@ export function ProjectionStage({
       lowerThirdHeaderLeft = [slideContent.headerLabel, slideContent.title];
       lowerThirdBadge = slideContent.badge;
       lowerThirdLines = slideContent.lines;
+    } else if (slideContent?.kind === "anthem") {
+      lowerThirdHeaderLeft = ["CHURCH ANTHEM", "FAMILY SONG"];
+      lowerThirdBadge = `${slideContent.slide.badge} · ${slideContent.slide.slideNumber}/${CHURCH_ANTHEM_SLIDE_COUNT}`;
+      lowerThirdLines = slideContent.lines;
     } else if (slideContent?.kind === "custom") {
       lowerThirdHeaderLeft = [slideContent.kicker, slideContent.title].filter(
         (v): v is string => Boolean(v)
@@ -431,6 +474,8 @@ export function ProjectionStage({
       <div
         data-testid="projection-stage"
         data-projection-mode="lower_third"
+        data-projection-slide-type={state.slide_type}
+        data-font-scale={state.font_scale}
         data-projection-transparent={isTransparentLive ? "true" : undefined}
         className={`${stageSizeClass} bg-transparent text-white`}
       >
@@ -438,9 +483,9 @@ export function ProjectionStage({
         (slideContent.kind !== "custom" ||
           slideContent.chromeStyle !== "image_only") &&
         lowerThirdLines.length > 0 ? (
-          <div className="absolute inset-x-[4cqw] bottom-[4cqh] flex max-h-[24cqh] flex-col justify-center rounded-[1cqw] border-t-[0.38cqw] border-[#c59b27] bg-[#081428]/92 px-[2.8cqw] py-[1.6cqh] shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-sm">
+          <div className="absolute inset-x-[3.5cqw] bottom-[3.5cqh] flex max-h-[27cqh] flex-col justify-center rounded-[1cqw] border-t-[0.38cqw] border-[#c59b27] bg-[#081428]/92 px-[2.6cqw] py-[1.4cqh] shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-sm">
             {lowerThirdHeaderLeft.length > 0 || lowerThirdBadge ? (
-              <div className="mb-[0.8cqh] flex items-center justify-between gap-4 text-[1.25cqw] font-bold tracking-[0.14em] uppercase">
+              <div className="mb-[0.65cqh] flex items-center justify-between gap-4 text-[1.25cqw] font-bold tracking-[0.14em] uppercase">
                 <div className="flex min-w-0 items-center gap-[1cqw] text-[#f3e4b2]">
                   {lowerThirdHeaderLeft.map((segment, index) => (
                     <span
@@ -466,15 +511,43 @@ export function ProjectionStage({
               <div
                 ref={lyricsContentRef}
                 style={{
-                  fontSize: `calc(${baseRem} * 0.85cqw * ${fitScale})`,
+                  fontSize: `calc(min(${(baseRem * 0.94).toFixed(2)}cqw, 5.2cqw) * ${fitScale})`,
                 }}
-                className="w-full space-y-[0.35em] text-center leading-[1.24] font-extrabold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]"
+                className="w-full space-y-[0.26em] text-center leading-[1.22] font-extrabold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]"
               >
-                {lowerThirdLines.map((line, idx) => (
-                  <p key={idx} className="text-balance">
-                    {line}
-                  </p>
-                ))}
+                {slideContent.kind === "anthem" &&
+                slideContent.slide.kind === "chant_response" ? (
+                  slideContent.slide.segments.map((segment, segIdx) =>
+                    segment.lines.map((line, lineIdx) => {
+                      const isChant = segment.role === "chant";
+                      return (
+                        <p
+                          key={`${segIdx}-${lineIdx}`}
+                          className={`text-balance ${
+                            isChant ? "text-[#f3e4b2]" : "text-white"
+                          }`}
+                        >
+                          {lineIdx === 0 && segment.label ? (
+                            <span
+                              className={`mr-[0.35em] font-black tracking-wide uppercase ${
+                                isChant ? "text-[#c59b27]" : "text-white/90"
+                              }`}
+                            >
+                              {segment.label}:
+                            </span>
+                          ) : null}
+                          <span>{line}</span>
+                        </p>
+                      );
+                    })
+                  )
+                ) : (
+                  lowerThirdLines.map((line, idx) => (
+                    <p key={idx} className="text-balance">
+                      {line}
+                    </p>
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -504,12 +577,13 @@ export function ProjectionStage({
         data-testid="projection-stage"
         data-projection-mode="fullscreen"
         data-projection-slide-type="custom"
+        data-font-scale={state.font_scale}
         data-projection-chrome={slideContent.chromeStyle}
         style={{ background: bgConfig.stageStyle }}
         className={`${stageSizeClass} flex flex-col justify-between text-white ${
           slideContent.chromeStyle === "image_only"
             ? ""
-            : "px-[5cqw] py-[5cqh]"
+            : "px-[3.5cqw] py-[3.5cqh]"
         }`}
       >
         {slideContent.backgroundImageUrl ? (
@@ -533,9 +607,9 @@ export function ProjectionStage({
         {slideContent.chromeStyle === "image_only" ? null : slideContent.chromeStyle ===
           "branded_header" ? (
           <>
-            <header className="relative z-10 flex h-[10cqh] shrink-0 items-center justify-between gap-[2cqw] border-b border-[#c59b27]/35 pb-[1.5cqh]">
+            <header className="relative z-10 flex h-[8.5cqh] shrink-0 items-center justify-between gap-[2cqw] border-b border-[#c59b27]/35 pb-[1.2cqh]">
               <div className="flex min-w-0 items-center gap-[1.4cqw]">
-                <div className="inline-flex size-[6.2cqh] shrink-0 items-center justify-center rounded-full bg-white p-[0.45cqh] shadow-md">
+                <div className="inline-flex size-[5.8cqh] shrink-0 items-center justify-center rounded-full bg-white p-[0.4cqh] shadow-md">
                   <Image
                     src="/images/rccg-site-icon.png"
                     alt="RCCG Logo"
@@ -548,7 +622,7 @@ export function ProjectionStage({
                 </div>
                 <div className="min-w-0">
                   {slideContent.kicker ? (
-                    <span className="inline-block rounded-full bg-[#c59b27] px-[1.1cqw] py-[0.28cqh] text-[1.18cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
+                    <span className="inline-block rounded-full bg-[#c59b27] px-[1.1cqw] py-[0.25cqh] text-[1.18cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
                       {slideContent.kicker}
                     </span>
                   ) : null}
@@ -560,7 +634,7 @@ export function ProjectionStage({
 
               {slideContent.footerBadge ? (
                 <div className="shrink-0">
-                  <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c]/90 px-[1.6cqw] py-[0.7cqh] text-[1.35cqw] font-extrabold tracking-[0.12em] text-[#f3e4b2]">
+                  <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c]/90 px-[1.6cqw] py-[0.65cqh] text-[1.35cqw] font-extrabold tracking-[0.12em] text-[#f3e4b2]">
                     {slideContent.footerBadge}
                   </span>
                 </div>
@@ -569,23 +643,28 @@ export function ProjectionStage({
 
             <div
               ref={lyricsViewportRef}
-              className="relative z-10 flex min-h-0 flex-1 items-center justify-center py-[3cqh]"
+              className="relative z-10 flex min-h-0 flex-1 items-center justify-center py-[2cqh]"
             >
               <div
                 ref={lyricsContentRef}
-                className="w-full max-w-[88cqw] space-y-[2.2cqh] text-center drop-shadow-[0_3px_16px_rgba(0,0,0,0.72)]"
+                className="w-full max-w-[92cqw] space-y-[2.2cqh] text-center drop-shadow-[0_3px_16px_rgba(0,0,0,0.72)]"
               >
                 {slideContent.title ? (
-                  <h1 className="font-display text-[5cqw] leading-[1.12] font-bold text-white text-balance">
+                  <h1
+                    style={{
+                      fontSize: `calc(min(${(5.2 * scaleMult).toFixed(2)}cqw, 8.4cqw) * ${fitScale})`,
+                    }}
+                    className="font-display leading-[1.1] font-bold text-white text-balance"
+                  >
                     {slideContent.title}
                   </h1>
                 ) : null}
                 {slideContent.lines.length > 0 ? (
                   <div
                     style={{
-                      fontSize: `calc(${baseRem} * 0.78cqw * ${fitScale})`,
+                      fontSize: `calc(min(${(baseRem * 0.88).toFixed(2)}cqw, 7.4cqw) * ${fitScale})`,
                     }}
-                    className="space-y-[0.38em] leading-[1.3] font-bold text-white/95"
+                    className="space-y-[0.36em] leading-[1.28] font-bold text-white/95"
                   >
                     {slideContent.lines.map((line, idx) => (
                       <p key={idx} className="text-balance">
@@ -601,30 +680,35 @@ export function ProjectionStage({
           /* clean_banner: zero top chrome bar */
           <div
             ref={lyricsViewportRef}
-            className="relative z-10 flex min-h-0 flex-1 items-center justify-center"
+            className="relative z-10 flex min-h-0 flex-1 items-center justify-center py-[1.5cqh]"
           >
             <div
               ref={lyricsContentRef}
-              className="w-full max-w-[88cqw] space-y-[2.4cqh] text-center drop-shadow-[0_4px_18px_rgba(0,0,0,0.78)]"
+              className="w-full max-w-[92cqw] space-y-[2.2cqh] text-center drop-shadow-[0_4px_18px_rgba(0,0,0,0.78)]"
             >
               {slideContent.kicker ? (
                 <div>
-                  <span className="inline-block rounded-full border border-[#c59b27]/70 bg-[#0b1d3a]/80 px-[1.8cqw] py-[0.55cqh] text-[1.45cqw] font-extrabold tracking-[0.18em] text-[#f3e4b2] uppercase">
+                  <span className="inline-block rounded-full border border-[#c59b27]/70 bg-[#0b1d3a]/80 px-[1.8cqw] py-[0.5cqh] text-[1.45cqw] font-extrabold tracking-[0.18em] text-[#f3e4b2] uppercase">
                     {slideContent.kicker}
                   </span>
                 </div>
               ) : null}
               {slideContent.title ? (
-                <h1 className="font-display text-[5.6cqw] leading-[1.1] font-bold tracking-tight text-white text-balance">
+                <h1
+                  style={{
+                    fontSize: `calc(min(${(5.8 * scaleMult).toFixed(2)}cqw, 9.2cqw) * ${fitScale})`,
+                  }}
+                  className="font-display leading-[1.08] font-bold tracking-tight text-white text-balance"
+                >
                   {slideContent.title}
                 </h1>
               ) : null}
               {slideContent.lines.length > 0 ? (
                 <div
                   style={{
-                    fontSize: `calc(${baseRem} * 0.78cqw * ${fitScale})`,
+                    fontSize: `calc(min(${(baseRem * 0.88).toFixed(2)}cqw, 7.4cqw) * ${fitScale})`,
                   }}
-                  className="space-y-[0.38em] leading-[1.3] font-bold text-white/95"
+                  className="space-y-[0.36em] leading-[1.28] font-bold text-white/95"
                 >
                   {slideContent.lines.map((line, idx) => (
                     <p key={idx} className="text-balance">
@@ -634,7 +718,7 @@ export function ProjectionStage({
                 </div>
               ) : null}
               {slideContent.footerBadge ? (
-                <p className="pt-[0.8cqh] text-[1.85cqw] font-bold tracking-wider text-[#f3e4b2]">
+                <p className="pt-[0.6cqh] text-[1.85cqw] font-bold tracking-wider text-[#f3e4b2]">
                   {slideContent.footerBadge}
                 </p>
               ) : null}
@@ -654,17 +738,19 @@ export function ProjectionStage({
     );
   }
 
-  // 6. Full-Screen Branded Worship Mode (Hymn or legacy notice)
+  // 6. Full-Screen Branded Worship Mode (Church Anthem, Hymn, or legacy notice)
   return (
     <div
       data-testid="projection-stage"
       data-projection-mode="fullscreen"
-      className={`${stageSizeClass} flex flex-col justify-between bg-[radial-gradient(ellipse_at_top,#122b54_0%,#0b1d3a_45%,#081428_100%)] px-[5cqw] py-[5cqh] text-white`}
+      data-projection-slide-type={state.slide_type}
+      data-font-scale={state.font_scale}
+      className={`${stageSizeClass} flex flex-col justify-between bg-[radial-gradient(ellipse_at_top,#122b54_0%,#0b1d3a_45%,#081428_100%)] px-[3.5cqw] py-[3.5cqh] text-white`}
     >
       {/* Top Sanctuary Header Strip */}
-      <header className="flex h-[10cqh] shrink-0 items-center justify-between gap-[2cqw] border-b border-[#c59b27]/35 pb-[1.5cqh]">
+      <header className="flex h-[8.5cqh] shrink-0 items-center justify-between gap-[2cqw] border-b border-[#c59b27]/35 pb-[1.2cqh]">
         <div className="flex min-w-0 items-center gap-[1.4cqw]">
-          <div className="inline-flex size-[6.2cqh] shrink-0 items-center justify-center rounded-full bg-white p-[0.45cqh] shadow-md">
+          <div className="inline-flex size-[5.8cqh] shrink-0 items-center justify-center rounded-full bg-white p-[0.4cqh] shadow-md">
             <Image
               src="/images/rccg-site-icon.png"
               alt="RCCG Logo"
@@ -677,30 +763,57 @@ export function ProjectionStage({
           </div>
           <div className="min-w-0">
             {slideContent?.kind === "hymn" ? (
-              <div className="flex items-center gap-[0.9cqw]">
-                <span className="rounded-full bg-[#c59b27] px-[1cqw] py-[0.25cqh] text-[1.15cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
-                  {slideContent.headerLabel}
-                </span>
-                <span className="text-[1.1cqw] font-bold tracking-widest text-[#f3e4b2]/85 uppercase">
-                  {slideContent.languageLabel}
-                </span>
-              </div>
-            ) : null}
-            <p className="truncate font-display text-[2.3cqw] font-bold text-[#f3e4b2]">
-              {slideContent?.title}
-            </p>
+              <>
+                <div className="flex items-center gap-[0.9cqw]">
+                  <span className="rounded-full bg-[#c59b27] px-[1cqw] py-[0.22cqh] text-[1.15cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
+                    {slideContent.headerLabel}
+                  </span>
+                  <span className="text-[1.1cqw] font-bold tracking-widest text-[#f3e4b2]/85 uppercase">
+                    {slideContent.languageLabel}
+                  </span>
+                </div>
+                <p className="truncate font-display text-[2.2cqw] font-bold text-[#f3e4b2]">
+                  {slideContent.title}
+                </p>
+              </>
+            ) : slideContent?.kind === "anthem" ? (
+              <>
+                <div className="flex items-center gap-[0.9cqw]">
+                  <span className="rounded-full bg-[#c59b27] px-[1cqw] py-[0.22cqh] text-[1.15cqw] font-extrabold tracking-wider text-[#0b1d3a] uppercase">
+                    CHURCH ANTHEM
+                  </span>
+                  <span className="text-[1.1cqw] font-bold tracking-widest text-[#f3e4b2]/85 uppercase">
+                    SLIDE {slideContent.slide.slideNumber} /{" "}
+                    {CHURCH_ANTHEM_SLIDE_COUNT}
+                  </span>
+                </div>
+                <p className="truncate font-display text-[2.2cqw] font-bold text-[#f3e4b2]">
+                  FAMILY SONG
+                </p>
+              </>
+            ) : (
+              <p className="truncate font-display text-[2.2cqw] font-bold text-[#f3e4b2]">
+                {slideContent?.title}
+              </p>
+            )}
           </div>
         </div>
 
         {slideContent?.kind === "hymn" ? (
           <div className="shrink-0">
-            <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.7cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2] uppercase">
+            <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.65cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2] uppercase">
               {slideContent.badge}
+            </span>
+          </div>
+        ) : slideContent?.kind === "anthem" ? (
+          <div className="shrink-0">
+            <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.65cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2] uppercase">
+              {slideContent.slide.badge}
             </span>
           </div>
         ) : slideContent?.kind === "notice" && slideContent.footerBadge ? (
           <div className="shrink-0">
-            <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.7cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2]">
+            <span className="inline-flex items-center rounded-[0.8cqw] border border-[#c59b27]/70 bg-[#16325c] px-[1.6cqw] py-[0.65cqh] text-[1.4cqw] font-extrabold tracking-[0.14em] text-[#f3e4b2]">
               {slideContent.footerBadge}
             </span>
           </div>
@@ -710,28 +823,70 @@ export function ProjectionStage({
       {/* Main Auto-Fitted Sanctuary Lyrics Stage */}
       <div
         ref={lyricsViewportRef}
-        className="flex min-h-0 flex-1 items-center justify-center py-[3cqh]"
+        className="flex min-h-0 flex-1 items-center justify-center py-[2cqh]"
       >
         <div
           ref={lyricsContentRef}
           style={{
-            fontSize: `calc(${baseRem} * 0.85cqw * ${fitScale})`,
+            fontSize: `calc(min(${(baseRem * 0.96).toFixed(2)}cqw, 8.6cqw) * ${fitScale})`,
           }}
-          className="w-full max-w-[88cqw] space-y-[0.38em] text-center leading-[1.28] font-extrabold text-white drop-shadow-[0_3px_14px_rgba(0,0,0,0.6)]"
+          className="w-full max-w-[92cqw] space-y-[0.36em] text-center leading-[1.24] font-extrabold text-white drop-shadow-[0_3px_14px_rgba(0,0,0,0.6)]"
         >
           {slideContent?.kind === "hymn" && slideContent.isTitleSlide ? (
             <div className="space-y-[2.2cqh]">
-              <p className="text-[1.6cqw] font-bold tracking-[0.24em] text-[#f3e4b2] uppercase">
+              <p className="text-[1.7cqw] font-bold tracking-[0.24em] text-[#f3e4b2] uppercase">
                 {slideContent.headerLabel}
               </p>
-              <h1 className="font-display text-[5.2cqw] leading-[1.14] font-bold text-white text-balance">
+              <h1
+                style={{
+                  fontSize: `calc(min(${(5.2 * scaleMult).toFixed(2)}cqw, 8.4cqw) * ${fitScale})`,
+                }}
+                className="font-display leading-[1.12] font-bold text-white text-balance"
+              >
                 {slideContent.title}
               </h1>
               {slideContent.subtitle ? (
-                <p className="text-[1.9cqw] font-medium text-white/80">
+                <p className="text-[2cqw] font-medium text-white/80">
                   {slideContent.subtitle}
                 </p>
               ) : null}
+            </div>
+          ) : slideContent?.kind === "anthem" &&
+            slideContent.slide.kind === "chant_response" ? (
+            <div className="space-y-[0.45em]">
+              {slideContent.slide.segments.map((segment, segIdx) => {
+                const isChant = segment.role === "chant";
+                return (
+                  <div
+                    key={segIdx}
+                    className={`space-y-[0.22em] ${isChant ? "" : "pt-[0.15em]"}`}
+                  >
+                    {segment.label ? (
+                      <div>
+                        <span
+                          className={`inline-block rounded-full border px-[0.75em] py-[0.12em] align-middle text-[0.36em] font-extrabold tracking-[0.2em] uppercase ${
+                            isChant
+                              ? "border-[#c59b27]/75 bg-[#c59b27]/20 text-[#f3e4b2]"
+                              : "border-white/35 bg-white/10 text-white/95"
+                          }`}
+                        >
+                          {segment.label}
+                        </span>
+                      </div>
+                    ) : null}
+                    {segment.lines.map((line, lineIdx) => (
+                      <p
+                        key={lineIdx}
+                        className={`font-extrabold text-balance ${
+                          isChant ? "text-[#f3e4b2]" : "text-white"
+                        }`}
+                      >
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <>

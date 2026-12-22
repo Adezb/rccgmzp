@@ -63,7 +63,11 @@ export const CUSTOM_SLIDE_KICKER_PRESETS: ReadonlyArray<{
   { label: "Bible Reading", value: "Bible Reading" },
   { label: "Tithe & Offering", value: "Tithe & Offering" },
   { label: "Special Ministration", value: "Special Ministration" },
+  { label: "Choir Ministration", value: "Choir Ministration" },
+  { label: "The Word", value: "The Word" },
   { label: "Announcement", value: "Announcement" },
+  { label: "Welcome", value: "Welcome" },
+  { label: "Church Anthem", value: "Church Anthem" },
 ];
 
 export const CUSTOM_SLIDE_CHROME_OPTIONS: ReadonlyArray<{
@@ -111,8 +115,8 @@ export const SUNDAY_ORDER_TEMPLATES: ReadonlyArray<SundayOrderTemplateSeed> = [
   {
     label: "Bible Reading",
     kicker: "Bible Reading",
-    heading: "THE WORD OF GOD",
-    body: "Please open your Bibles as we read together.",
+    heading: "BIBLE READING",
+    body: "Please open your Bibles as we read the Word of God together.",
     footer_badge: null,
     chrome_style: "branded_header",
     background_preset: "navy_classic",
@@ -120,16 +124,34 @@ export const SUNDAY_ORDER_TEMPLATES: ReadonlyArray<SundayOrderTemplateSeed> = [
   {
     label: "Tithe & Offering",
     kicker: "Tithe & Offering",
-    heading: "HONOUR THE LORD WITH YOUR SUBSTANCE",
+    heading: "TITHE & OFFERING",
     body: "Ecobank · 4432026642 (General Offering & Tithe)\nJubilee-Life · 0001279272 (Zion Basilica Building Fund)",
     footer_badge: "2 Corinthians 9:7",
     chrome_style: "branded_header",
     background_preset: "royal_gold",
   },
   {
-    label: "Special Praise",
+    label: "Hymn",
+    kicker: "Order of Service",
+    heading: "CONGREGATIONAL HYMN",
+    body: "Please rise and open your hymnal or scan the QR code to sing along.",
+    footer_badge: null,
+    chrome_style: "clean_banner",
+    background_preset: "navy_classic",
+  },
+  {
+    label: "Special Ministration",
     kicker: "Special Ministration",
-    heading: "CHOIR SPECIAL MINISTRATION",
+    heading: "SPECIAL MINISTRATION",
+    body: "Youth / Children Church / Special Anthem",
+    footer_badge: null,
+    chrome_style: "clean_banner",
+    background_preset: "dawn_amber",
+  },
+  {
+    label: "Choir Ministration",
+    kicker: "Choir Ministration",
+    heading: "CHOIR MINISTRATION",
     body: "Mount Zion Parish Sanctuary Choir",
     footer_badge: null,
     chrome_style: "clean_banner",
@@ -139,10 +161,19 @@ export const SUNDAY_ORDER_TEMPLATES: ReadonlyArray<SundayOrderTemplateSeed> = [
     label: "Charge",
     kicker: "Order of Service",
     heading: "THE PASTORAL CHARGE",
-    body: "Prepare your hearts to receive the word of exhortation.",
+    body: "Short Word of Exhortation",
     footer_badge: null,
     chrome_style: "clean_banner",
     background_preset: "dawn_amber",
+  },
+  {
+    label: "Sermon",
+    kicker: "The Word",
+    heading: "THE SERMON",
+    body: "Prepare your heart to receive the engrafted Word of God.",
+    footer_badge: null,
+    chrome_style: "branded_header",
+    background_preset: "royal_gold",
   },
   {
     label: "Announcement",
@@ -152,6 +183,15 @@ export const SUNDAY_ORDER_TEMPLATES: ReadonlyArray<SundayOrderTemplateSeed> = [
     footer_badge: null,
     chrome_style: "branded_header",
     background_preset: "navy_classic",
+  },
+  {
+    label: "First Timer",
+    kicker: "Welcome",
+    heading: "WELCOME, FIRST TIMERS!",
+    body: "Warm Welcome to First-Time Worshippers — We are honoured to worship with you today.",
+    footer_badge: "RCCG Mount Zion Parish",
+    chrome_style: "clean_banner",
+    background_preset: "royal_gold",
   },
   {
     label: "Father's Blessing",
@@ -164,14 +204,71 @@ export const SUNDAY_ORDER_TEMPLATES: ReadonlyArray<SundayOrderTemplateSeed> = [
   },
   {
     label: "Family Song",
-    kicker: "Order of Service",
-    heading: "RCCG FAMILY ANTHEM",
-    body: "We are one in the Spirit, we are one in the Lord.",
+    kicker: "Church Anthem",
+    heading: "FAMILY SONG",
+    body: "Church Anthem — Please stand together in unity and love.",
     footer_badge: null,
     chrome_style: "branded_header",
     background_preset: "charcoal_dark",
   },
+  {
+    label: "Benediction",
+    kicker: "Order of Service",
+    heading: "THE BENEDICTION",
+    body: "May the grace of our Lord Jesus Christ, the love of God, and the sweet fellowship of the Holy Spirit be with us now and forevermore. Amen.",
+    footer_badge: "2 Corinthians 13:14",
+    chrome_style: "clean_banner",
+    background_preset: "navy_classic",
+  },
 ];
+
+export interface TemplateAdditionPlan {
+  toAdd: CustomSlide[];
+  addedCount: number;
+  alreadyPresentCount: number;
+  skippedDueToCap: number;
+  isFull: boolean;
+}
+
+/**
+ * Deduplicates Sunday Order-of-Service templates case-insensitively by heading
+ * against existing slides and caps additions to remaining deck slots.
+ */
+export function computeTemplatesToAdd(
+  existingSlides: ReadonlyArray<CustomSlide>,
+  templates: ReadonlyArray<SundayOrderTemplateSeed> = SUNDAY_ORDER_TEMPLATES,
+  maxSlides: number = MAX_CUSTOM_SLIDES
+): TemplateAdditionPlan {
+  const remainingSlots = Math.max(0, maxSlides - existingSlides.length);
+  const existingHeadings = new Set(
+    existingSlides
+      .map((s) => (s.heading ?? "").trim().toUpperCase())
+      .filter(Boolean)
+  );
+  const missing = templates.filter(
+    (t) => !existingHeadings.has(t.heading.trim().toUpperCase())
+  );
+  const alreadyPresentCount = templates.length - missing.length;
+
+  if (remainingSlots <= 0) {
+    return {
+      toAdd: [],
+      addedCount: 0,
+      alreadyPresentCount,
+      skippedDueToCap: missing.length,
+      isFull: true,
+    };
+  }
+
+  const selected = missing.slice(0, remainingSlots);
+  return {
+    toAdd: selected.map(createSlideFromTemplate),
+    addedCount: selected.length,
+    alreadyPresentCount,
+    skippedDueToCap: missing.length - selected.length,
+    isFull: false,
+  };
+}
 
 export function generateCustomSlideId(): string {
   if (

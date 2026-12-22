@@ -50,6 +50,18 @@ import {
   resolveQrOverlayTarget,
 } from "@/lib/projection/channel";
 import {
+  CHURCH_ANTHEM_SLIDE_COUNT,
+  CHURCH_ANTHEM_SLIDES,
+  flattenChurchAnthemLines,
+  getChurchAnthemSlide,
+  getNextChurchAnthemIndex,
+  getPrevChurchAnthemIndex,
+} from "@/lib/projection/church-anthem";
+import {
+  MAX_CUSTOM_SLIDES,
+  SUNDAY_ORDER_TEMPLATES,
+  computeTemplatesToAdd,
+  createSlideFromTemplate,
   getNextCustomSlideId,
   getPrevCustomSlideId,
 } from "@/lib/projection/slides";
@@ -59,6 +71,7 @@ import {
   isValidProjectionMediaPublicUrl,
   presenterMediaDeleteSchema,
   presenterMediaSignSchema,
+  projectionStatePatchSchema,
   videoAnnouncementSchema,
 } from "@/lib/validators/projection";
 import type { CustomSlide, HymnPublicRecord, VideoAnnouncement } from "@/types/database";
@@ -251,9 +264,13 @@ describe("Projection slide deck navigation, language fallback & context-aware QR
       "normal",
       "fullscreen"
     );
+    const shortLarge = computeBaseSlideRem(["Line 1", "Line 2"], "large", "fullscreen");
     const shortXl = computeBaseSlideRem(["Line 1", "Line 2"], "xlarge", "fullscreen");
+    const shortXxl = computeBaseSlideRem(["Line 1", "Line 2"], "xxlarge", "fullscreen");
     expect(shortNormal).toBeGreaterThan(longNormal);
-    expect(shortXl).toBeGreaterThan(shortNormal);
+    expect(shortLarge).toBeGreaterThan(shortNormal);
+    expect(shortXl).toBeGreaterThan(shortLarge);
+    expect(shortXxl).toBeGreaterThan(shortXl);
   });
 });
 
@@ -1324,5 +1341,163 @@ describe("Sprint 1.5: Custom slides, signed media APIs, orphan cleanup & active 
     expect(res.status).toBe(200);
     const json = (await res.json()) as { active: unknown };
     expect(json.active).toBeNull();
+  });
+});
+
+describe("Sprint 1.5b: 13 Sunday templates, 9-slide Church Anthem, XXL validation & active gating", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("provides the exact 13 General + Youth Sunday templates and deduplicates within the 25-slide cap", () => {
+    expect(SUNDAY_ORDER_TEMPLATES).toHaveLength(13);
+    expect(SUNDAY_ORDER_TEMPLATES.map((t) => t.label)).toEqual([
+      "Praise & Worship",
+      "Bible Reading",
+      "Tithe & Offering",
+      "Hymn",
+      "Special Ministration",
+      "Choir Ministration",
+      "Charge",
+      "Sermon",
+      "Announcement",
+      "First Timer",
+      "Father's Blessing",
+      "Family Song",
+      "Benediction",
+    ]);
+
+    const initialPlan = computeTemplatesToAdd([]);
+    expect(initialPlan.addedCount).toBe(13);
+    expect(initialPlan.alreadyPresentCount).toBe(0);
+    expect(initialPlan.skippedDueToCap).toBe(0);
+    expect(initialPlan.isFull).toBe(false);
+
+    const existing = initialPlan.toAdd;
+    const duplicatePlan = computeTemplatesToAdd(existing);
+    expect(duplicatePlan.addedCount).toBe(0);
+    expect(duplicatePlan.alreadyPresentCount).toBe(13);
+    expect(duplicatePlan.isFull).toBe(false);
+
+    // Near cap: 20 custom slides (none matching templates) -> caps safely at 5 additions
+    const customFiller = Array.from({ length: 20 }, (_, i) => ({
+      ...createSlideFromTemplate(SUNDAY_ORDER_TEMPLATES[0]!),
+      id: `filler-${i}`,
+      heading: `CUSTOM FILLER ${i}`,
+    }));
+    const cappedPlan = computeTemplatesToAdd(customFiller);
+    expect(cappedPlan.addedCount).toBe(5);
+    expect(cappedPlan.skippedDueToCap).toBe(8);
+    expect(customFiller.length + cappedPlan.toAdd.length).toBe(MAX_CUSTOM_SLIDES);
+
+    const fullFiller = Array.from({ length: MAX_CUSTOM_SLIDES }, (_, i) => ({
+      ...createSlideFromTemplate(SUNDAY_ORDER_TEMPLATES[0]!),
+      id: `full-${i}`,
+      heading: `FULL ${i}`,
+    }));
+    const fullPlan = computeTemplatesToAdd(fullFiller);
+    expect(fullPlan.isFull).toBe(true);
+    expect(fullPlan.addedCount).toBe(0);
+  });
+
+  it("holds the permanent 9-slide Church Anthem with standardized Slide 5, corrected Slide 8, and clamped navigation", () => {
+    expect(CHURCH_ANTHEM_SLIDES).toHaveLength(9);
+    expect(CHURCH_ANTHEM_SLIDE_COUNT).toBe(9);
+
+    const slide5 = getChurchAnthemSlide(4);
+    expect(slide5.badge).toBe("VERSE 5");
+    expect(slide5.segments[0]?.lines).toEqual([
+      "HALLELUJAH",
+      "HALLELUJAH",
+      "HALLELUJAH",
+      "HALLELUJAH",
+    ]);
+
+    const slide8 = getChurchAnthemSlide(7);
+    expect(slide8.kind).toBe("chant_response");
+    expect(slide8.badge).toBe("CHANT 3");
+    expect(slide8.segments[0]?.lines[0]).toBe(
+      "HAND IN HAND TOGETHER WE WILL WALK"
+    );
+    expect(flattenChurchAnthemLines(slide8)[0]).toBe(
+      "CHANT: HAND IN HAND TOGETHER WE WILL WALK"
+    );
+    expect(flattenChurchAnthemLines(slide8)[1]).toBe(
+      "RESPONSE: HAND IN HAND TOGETHER WE WILL WALK"
+    );
+
+    expect(getPrevChurchAnthemIndex(0)).toBe(0);
+    expect(getNextChurchAnthemIndex(0)).toBe(1);
+    expect(getNextChurchAnthemIndex(8)).toBe(8);
+    expect(getPrevChurchAnthemIndex(8)).toBe(7);
+  });
+
+  it("validates anthem slide bounds and xxlarge font_scale, and keeps /api/projection/active + QR safe on anthem", async () => {
+    expect(
+      projectionStatePatchSchema.safeParse({
+        mode: "fullscreen",
+        active_hymn_number: null,
+        language: "en",
+        slide_type: "anthem",
+        stanza_index: 8,
+        custom_notice: null,
+        qr_overlay: "hymns",
+        font_scale: "xxlarge",
+        queue: [],
+        revision: 1,
+      }).success
+    ).toBe(true);
+
+    expect(
+      projectionStatePatchSchema.safeParse({
+        mode: "fullscreen",
+        active_hymn_number: null,
+        language: "en",
+        slide_type: "anthem",
+        stanza_index: 9,
+        custom_notice: null,
+        qr_overlay: "none",
+        font_scale: "xxlarge",
+        queue: [],
+        revision: 1,
+      }).success
+    ).toBe(false);
+
+    expect(
+      resolveQrOverlayTarget({
+        qrOverlay: "hymns",
+        mode: "fullscreen",
+        activeHymnNumber: 12,
+        slideType: "anthem",
+        siteUrl: "https://rccgmzp.com",
+      })
+    ).toEqual({
+      url: "https://rccgmzp.com/hymns",
+      caption: "Scan for Offline Hymns",
+    });
+
+    mockCreateSupabasePublicClient.mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                mode: "fullscreen",
+                slide_type: "anthem",
+                active_hymn_number: 12,
+                language: "en",
+                updated_at: "2026-12-21T00:00:00.000Z",
+              },
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const activeRes = await getActiveProjection();
+    expect(activeRes.status).toBe(200);
+    const activeJson = (await activeRes.json()) as { active: unknown };
+    expect(activeJson.active).toBeNull();
   });
 });

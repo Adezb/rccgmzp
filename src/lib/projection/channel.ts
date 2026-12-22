@@ -80,7 +80,8 @@ export function getNextSlidePosition(
   if (
     current.slide_type === "notice" ||
     current.slide_type === "custom" ||
-    current.slide_type === "video"
+    current.slide_type === "video" ||
+    current.slide_type === "anthem"
   ) {
     return { slide_type: "title", stanza_index: 0 };
   }
@@ -121,7 +122,8 @@ export function getPrevSlidePosition(
     current.slide_type === "title" ||
     current.slide_type === "notice" ||
     current.slide_type === "custom" ||
-    current.slide_type === "video"
+    current.slide_type === "video" ||
+    current.slide_type === "anthem"
   ) {
     return { slide_type: "title", stanza_index: 0 };
   }
@@ -197,13 +199,21 @@ export function resolveQrOverlayTarget(options: {
 
 const FONT_SCALE_MULTIPLIER: Record<FontScale, number> = {
   normal: 1.0,
-  large: 1.15,
-  xlarge: 1.3,
+  large: 1.18,
+  xlarge: 1.36,
+  xxlarge: 1.56,
 };
 
 /**
- * Returns an initial base font size (in rem for a 1080p full-screen stage) and vw factor
- * tuned for back-row sanctuary TV legibility before ResizeObserver fine-tuning.
+ * Returns the typography multiplier for a given sanctuary font scale.
+ */
+export function getFontScaleMultiplier(fontScale: FontScale): number {
+  return FONT_SCALE_MULTIPLIER[fontScale] ?? 1.0;
+}
+
+/**
+ * Returns an initial base font size (in rem-equivalent factor for a 1080p full-screen stage)
+ * tuned for back-row sanctuary 32" TV legibility before ResizeObserver fine-tuning.
  */
 export function computeBaseSlideRem(
   lines: ReadonlyArray<string>,
@@ -215,24 +225,24 @@ export function computeBaseSlideRem(
 
   let baseRem: number;
   if (mode === "lower_third") {
-    if (lineCount <= 2 && maxChars <= 48) {
-      baseRem = 2.65;
-    } else if (lineCount <= 4 && maxChars <= 58) {
-      baseRem = 2.15;
+    if (lineCount <= 2 && maxChars <= 52) {
+      baseRem = 2.9;
+    } else if (lineCount <= 4 && maxChars <= 64) {
+      baseRem = 2.35;
     } else {
-      baseRem = 1.75;
+      baseRem = 1.9;
     }
   } else {
-    if (lineCount <= 4 && maxChars <= 38) {
-      baseRem = 4.6;
-    } else if (lineCount <= 6 && maxChars <= 52) {
-      baseRem = 3.7;
+    if (lineCount <= 4 && maxChars <= 46) {
+      baseRem = 5.1;
+    } else if (lineCount <= 6 && maxChars <= 58) {
+      baseRem = 4.25;
     } else {
-      baseRem = 2.95;
+      baseRem = 3.4;
     }
   }
 
-  return Number((baseRem * FONT_SCALE_MULTIPLIER[fontScale]).toFixed(2));
+  return Number((baseRem * getFontScaleMultiplier(fontScale)).toFixed(2));
 }
 
 function isSameCustomNotice(

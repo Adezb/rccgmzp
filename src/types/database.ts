@@ -664,9 +664,10 @@ export type SlideType =
   | "chorus"
   | "notice"
   | "custom"
-  | "video";
+  | "video"
+  | "anthem";
 export type QrOverlayType = "none" | "hymns" | "give" | "testimonies";
-export type FontScale = "normal" | "large" | "xlarge";
+export type FontScale = "normal" | "large" | "xlarge" | "xxlarge";
 
 export type CustomSlideChromeStyle =
   | "branded_header"

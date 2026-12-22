@@ -23,6 +23,7 @@
 | **Phase 4C** | Prayer Request (`/prayer-request`), Contact (`/contact`), Resend (`prayer@` & `info@rccgmzp.com`), `/admin/inbox` | Plain `.insert()`, Resend dispatch, zero `anon` `SELECT` verified | **🚦 Gate 4C** |
 | **Phase 5A** | Vitest unit + live `rccg-mzp` RLS/`GRANT` integration suite + Playwright E2E (`360px` & `1440px`) | All static, unit, integration, and E2E checks pass with zero test residue | **🚦 Gate 5A** |
 | **Sprint 1.5** | `0003_presenter_custom_slides_and_media.sql`, `sw.js` `v2` (RSC + route chunk warming + lightweight offline cards), tabbed Live Presenter (Clear Hymn, Order-of-Service Custom Slide Deck, Video News signed uploader & compulsory cleanup) | `typecheck`, `lint`, `build`, `get_advisors`, Vitest unit + integration, Playwright offline + OBS E2E pass | **🚦 Gate 1.5** |
+| **Sprint 1.5b** | `0004_presenter_xxl_and_anthem.sql`, 13-item General + Youth Sunday templates with cap-safe deduplication, permanent 9-slide Church Anthem deck (`CHANT:`/`RESPONSE:` + `HAND IN HAND`), `XXL` (`xxlarge`) typography & dual-axis `ResizeObserver`, widened responsive Presenter layout | `typecheck`, `lint`, `build`, `get_advisors`, Vitest unit + integration, Playwright `1280px`/`1440px` + `XXL` + Anthem E2E pass | **🚦 Gate 1.5b** |
 | **Phase 5B** | Production deploy, Qservers Webmail backup, WordPress `wp-content/uploads` media & content migration, Zoho Mail + Resend DNS, Qservers hosting cancellation before Dec 17, 2026 | `docs/09-cutover-runbook.md` & `docs/10-launch-verification.md` complete | **🚦 Gate 5B** |
 
 ---
