@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SermonForm } from "@/components/admin/SermonForm";
 import { requireActiveAdmin } from "@/lib/auth/admin";
+import { getOneSignalServerStatus } from "@/lib/push/onesignal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSermonAction } from "../actions";
 
@@ -57,6 +58,8 @@ export default async function NewSermonPage({
     segmentList.find((s) => s.slug === "sermons")?.id ??
     segmentList[0]?.id;
 
+  const isPushConfigured = getOneSignalServerStatus().configured;
+
   return (
     <section aria-labelledby="new-sermon-heading" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -86,6 +89,7 @@ export default async function NewSermonPage({
         action={createSermonAction}
         segments={segmentList}
         defaultSegmentId={defaultSegmentId}
+        isPushConfigured={isPushConfigured}
         submitLabel="Save Entry"
       />
     </section>

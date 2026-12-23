@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { updateSermonAction } from "@/app/admin/(dashboard)/sermons/actions";
 import { SermonForm } from "@/components/admin/SermonForm";
 import { requireActiveAdmin } from "@/lib/auth/admin";
+import { getOneSignalServerStatus } from "@/lib/push/onesignal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -16,13 +17,22 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
   const { id } = await params;
 
   const supabase = await createSupabaseServerClient();
-  const [sermonRes, segmentsRes] = await Promise.all([
+  const [sermonRes, segmentsRes, lastLogRes] = await Promise.all([
     supabase.from("sermons").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("word_segments")
       .select("*")
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true }),
+    supabase
+      .from("push_notification_logs")
+      .select("created_at")
+      .eq("source_type", "sermon")
+      .eq("source_id", id)
+      .eq("status", "sent")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   if (sermonRes.error || segmentsRes.error) {
@@ -62,6 +72,7 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
   }
 
   const boundUpdate = updateSermonAction.bind(null, sermonRes.data.id);
+  const isPushConfigured = getOneSignalServerStatus().configured;
 
   return (
     <section aria-labelledby="edit-sermon-heading" className="space-y-6">
@@ -91,6 +102,8 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
         action={boundUpdate}
         segments={segmentsRes.data ?? []}
         initialSermon={sermonRes.data}
+        isPushConfigured={isPushConfigured}
+        lastNotifiedAt={lastLogRes.data?.created_at ?? null}
         submitLabel="Update Entry"
       />
     </section>

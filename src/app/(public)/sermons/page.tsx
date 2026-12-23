@@ -13,6 +13,7 @@ import { PageHero } from "@/components/PageHero";
 import { OfflineAwareSermonCover } from "@/components/home/OfflineAwareSermonCover";
 import { Reveal3D } from "@/components/motion/Reveal3D";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
+import { PushOptInBanner } from "@/components/pwa/PushOptInBanner";
 import { RecentOfflineReadings } from "@/components/sermons/RecentOfflineReadings";
 import {
   WordSegmentTabs,
@@ -209,6 +210,8 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
         ) : null}
 
         <RecentOfflineReadings />
+
+        <PushOptInBanner context="sermons" />
 
         {dailySpotlight ? (
           <Card

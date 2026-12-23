@@ -3,19 +3,19 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV !== "production";
 
 const scriptSrcDirective = isDev
-  ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'"
-  : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'";
+  ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.onesignal.com https://onesignal.com"
+  : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.onesignal.com https://onesignal.com";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
   scriptSrcDirective,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://pealdguwxukufodoupbp.supabase.co https://i.ytimg.com",
+  "style-src 'self' 'unsafe-inline' https://cdn.onesignal.com",
+  "img-src 'self' data: blob: https://pealdguwxukufodoupbp.supabase.co https://i.ytimg.com https://cdn.onesignal.com https://onesignal.com",
   "media-src 'self' blob: https://pealdguwxukufodoupbp.supabase.co",
-  "connect-src 'self' blob: data: https://pealdguwxukufodoupbp.supabase.co wss://pealdguwxukufodoupbp.supabase.co",
+  "connect-src 'self' blob: data: https://pealdguwxukufodoupbp.supabase.co wss://pealdguwxukufodoupbp.supabase.co https://api.onesignal.com https://onesignal.com https://cdn.onesignal.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://www.google.com https://maps.google.com",
-  "worker-src 'self' blob:",
+  "worker-src 'self' blob: https://cdn.onesignal.com",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -50,6 +50,23 @@ const nextConfig: NextConfig = {
           {
             key: "Service-Worker-Allowed",
             value: "/",
+          },
+        ],
+      },
+      {
+        source: "/push/onesignal/OneSignalSDKWorker.js",
+        headers: [
+          {
+            key: "Content-Type",
+            value: "application/javascript; charset=utf-8",
+          },
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          {
+            key: "Service-Worker-Allowed",
+            value: "/push/onesignal/",
           },
         ],
       },

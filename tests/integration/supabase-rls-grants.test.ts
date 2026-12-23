@@ -744,4 +744,57 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
       await cleanupE2EData(adminClient);
     }
   });
+
+  it("denies anon all DML on push_notification_logs (42501) and enforces source_type/source_id consistency", async () => {
+    const [anonSelect, anonInsert, anonUpdate, anonDelete] = await Promise.all([
+      anonClient.from("push_notification_logs").select("*").limit(1),
+      anonClient.from("push_notification_logs").insert({
+        topic: "announcements",
+        title: `${E2E_PREFIX} Blocked Anon Push Log`,
+        body: "Anon clients must never read or insert push logs.",
+        target_url: "/",
+        source_type: "manual",
+        source_id: null,
+        status: "sent",
+      }),
+      anonClient
+        .from("push_notification_logs")
+        .update({ title: "Tampered" })
+        .eq("source_type", "manual"),
+      anonClient
+        .from("push_notification_logs")
+        .delete()
+        .eq("source_type", "manual"),
+    ]);
+
+    expect(anonSelect.error?.code).toBe("42501");
+    expect(anonInsert.error?.code).toBe("42501");
+    expect(anonUpdate.error?.code).toBe("42501");
+    expect(anonDelete.error?.code).toBe("42501");
+
+    // Admin / service-role invalid source_type + source_id pairing fails CHECK (23514)
+    const [manualWithSourceId, sermonWithoutSourceId] = await Promise.all([
+      adminClient.from("push_notification_logs").insert({
+        topic: "announcements",
+        title: `${E2E_PREFIX} Invalid Manual SourceId`,
+        body: "Manual broadcast must keep source_id NULL.",
+        target_url: "/",
+        source_type: "manual",
+        source_id: "11111111-1111-4111-8111-111111111111",
+        status: "sent",
+      }),
+      adminClient.from("push_notification_logs").insert({
+        topic: "sermons",
+        title: `${E2E_PREFIX} Invalid Sermon Null SourceId`,
+        body: "Sermon notification requires non-null source_id.",
+        target_url: "/sermons/test",
+        source_type: "sermon",
+        source_id: null,
+        status: "sent",
+      }),
+    ]);
+
+    expect(manualWithSourceId.error?.code).toBe("23514");
+    expect(sermonWithoutSourceId.error?.code).toBe("23514");
+  });
 });

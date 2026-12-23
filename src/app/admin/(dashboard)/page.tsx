@@ -2,6 +2,7 @@ import { AlertTriangle, HardDrive } from "lucide-react";
 import Link from "next/link";
 import { requireActiveAdmin } from "@/lib/auth/admin";
 import { mapProjectionRowToSnapshot } from "@/lib/projection/normalize";
+import { getOneSignalServerStatus } from "@/lib/push/onesignal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { LiveProjectionStateRow } from "@/types/database";
 
@@ -23,6 +24,7 @@ export default async function AdminDashboardPage() {
     hymnsTotalRes,
     hymnsBilingualRes,
     projectionRes,
+    pushSentRes,
   ] = await Promise.all([
     supabase.from("sermons").select("id", { count: "exact", head: true }),
     supabase.from("events").select("id", { count: "exact", head: true }),
@@ -49,7 +51,13 @@ export default async function AdminDashboardPage() {
       .select("*")
       .eq("id", 1)
       .maybeSingle(),
+    supabase
+      .from("push_notification_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "sent"),
   ]);
+
+  const pushConfigured = getOneSignalServerStatus().configured;
 
   const snapshot = mapProjectionRowToSnapshot(
     (projectionRes.data as LiveProjectionStateRow | null) ?? null
@@ -122,6 +130,14 @@ export default async function AdminDashboardPage() {
       count: newContactRes.count ?? 0,
       href: "/admin/inbox",
       note: "Respond to parish enquiries & ministry interest",
+    },
+    {
+      title: "Push Alerts",
+      count: pushSentRes.count ?? 0,
+      href: "/admin/notifications",
+      note: pushConfigured
+        ? "OneSignal Ready · Broadcast parish updates & review history"
+        : "Setup Pending · Configure OneSignal keys to send alerts",
     },
   ];
 

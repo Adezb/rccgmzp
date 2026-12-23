@@ -5,6 +5,7 @@ import { PageHero } from "@/components/PageHero";
 import { EventsViewTabs } from "@/components/events/EventsViewTabs";
 import { Reveal3D } from "@/components/motion/Reveal3D";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
+import { PushOptInBanner } from "@/components/pwa/PushOptInBanner";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -135,6 +136,8 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
             </form>
           </search>
         </div>
+
+        <PushOptInBanner context="events" />
 
         {events.length === 0 ? (
           <Card tinted className="space-y-4 py-12 text-center">

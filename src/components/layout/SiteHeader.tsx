@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandLockup } from "@/components/layout/BrandLockup";
+import { PushAlertsTriggerButton } from "@/components/pwa/PushAlertsTriggerButton";
 
 const NAV_ITEMS: ReadonlyArray<{
   href: string;
@@ -81,6 +82,15 @@ export function SiteHeader() {
         dialog.close();
       }
     }, 350);
+  }, [clearDrawerTimers]);
+
+  const closeDrawerImmediate = useCallback(() => {
+    clearDrawerTimers();
+    isOpeningRef.current = false;
+    hasSettledOpenRef.current = false;
+    if (drawerRef.current?.open) {
+      drawerRef.current.close();
+    }
   }, [clearDrawerTimers]);
 
   const openDrawer = useCallback(async () => {
@@ -347,7 +357,11 @@ export function SiteHeader() {
               })}
             </ul>
 
-            <div className="border-t border-white/15 pt-4">
+            <div className="space-y-2.5 border-t border-white/15 pt-4">
+              <PushAlertsTriggerButton
+                variant="drawer"
+                onBeforeOpen={closeDrawerImmediate}
+              />
               <Link
                 href="/give"
                 aria-current={giveActive ? "page" : undefined}

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PushDeliveryResult } from "@/lib/push/onesignal";
 import {
   extractPlainTextFromRichText,
   plainTextToRichTextDoc,
@@ -10,6 +11,9 @@ const {
   mockRevalidatePath,
   mockRedirect,
   mockRequireActiveAdmin,
+  mockGetOneSignalServerStatus,
+  mockDispatchAndLogPushNotification,
+  mockWordSegmentLookupResult,
 } = vi.hoisted(() => ({
   insertedPayloads: [] as Array<Record<string, unknown>>,
   updatedPayloads: [] as Array<Record<string, unknown>>,
@@ -24,10 +28,34 @@ const {
     role: "editor" as const,
     is_active: true,
   })),
+  mockGetOneSignalServerStatus: vi.fn(() => ({
+    configured: false,
+    hasAppId: false,
+    hasRestApiKey: false,
+  })),
+  mockDispatchAndLogPushNotification: vi.fn(
+    async (): Promise<PushDeliveryResult> => ({
+      ok: true,
+      notificationId: "notif-123",
+      recipients: 10,
+    })
+  ),
+  mockWordSegmentLookupResult: vi.fn(async () => ({
+    data: {
+      id: "22222222-2222-4222-8222-222222222222",
+      slug: "daily-devotionals",
+    } as { id?: string; slug?: string } | null,
+    error: null as { message: string } | null,
+  })),
 }));
 
 vi.mock("@/lib/auth/admin", () => ({
   requireActiveAdmin: mockRequireActiveAdmin,
+}));
+
+vi.mock("@/lib/push/onesignal", () => ({
+  getOneSignalServerStatus: mockGetOneSignalServerStatus,
+  dispatchAndLogPushNotification: mockDispatchAndLogPushNotification,
 }));
 
 vi.mock("next/cache", () => ({
@@ -45,10 +73,7 @@ vi.mock("@/lib/supabase/server", () => ({
         return {
           select: () => ({
             eq: () => ({
-              maybeSingle: async () => ({
-                data: { id: "22222222-2222-4222-8222-222222222222" },
-                error: null,
-              }),
+              maybeSingle: mockWordSegmentLookupResult,
             }),
           }),
         };
@@ -56,9 +81,16 @@ vi.mock("@/lib/supabase/server", () => ({
 
       if (table === "sermons") {
         return {
-          insert: async (payload: Record<string, unknown>) => {
+          insert: (payload: Record<string, unknown>) => {
             insertedPayloads.push(payload);
-            return { error: null };
+            return {
+              select: () => ({
+                single: async () => ({
+                  data: { id: "44444444-4444-4444-8444-444444444444" },
+                  error: null,
+                }),
+              }),
+            };
           },
           select: () => ({
             eq: () => ({
@@ -141,6 +173,20 @@ describe("createSermonAction & updateSermonAction server-side plain-text derivat
     updatedPayloads.length = 0;
     mockRevalidatePath.mockClear();
     mockRedirect.mockClear();
+    mockGetOneSignalServerStatus.mockReturnValue({
+      configured: false,
+      hasAppId: false,
+      hasRestApiKey: false,
+    });
+    mockDispatchAndLogPushNotification.mockClear();
+    mockWordSegmentLookupResult.mockReset();
+    mockWordSegmentLookupResult.mockResolvedValue({
+      data: {
+        id: "22222222-2222-4222-8222-222222222222",
+        slug: "daily-devotionals",
+      },
+      error: null,
+    });
   });
 
   it("derives and writes non-empty devotional_text from validated content_json in createSermonAction", async () => {
@@ -222,5 +268,62 @@ describe("createSermonAction & updateSermonAction server-side plain-text derivat
     expect(updatedPayloads[0]?.title).toBe("Updated Title Only");
     expect(updatedPayloads[0]?.devotional_text).toBe(legacyPlainText);
     expect(updatedPayloads[0]?.content_json).toEqual(convertedDoc);
+  });
+
+  it("redirects cleanly without ?push= on routine saves when notify_subscribers is unchecked", async () => {
+    const formData = buildSermonFormData();
+
+    await expect(createSermonAction({}, formData)).rejects.toThrow(
+      "NEXT_REDIRECT"
+    );
+
+    expect(mockRedirect).toHaveBeenCalledWith("/admin/sermons");
+    expect(mockDispatchAndLogPushNotification).not.toHaveBeenCalled();
+  });
+
+  it("dispatches push alert when notify_subscribers is checked and never fails save if push delivery errors", async () => {
+    mockGetOneSignalServerStatus.mockReturnValue({
+      configured: true,
+      hasAppId: true,
+      hasRestApiKey: true,
+    });
+    mockDispatchAndLogPushNotification.mockResolvedValueOnce({
+      ok: false,
+      notificationId: null,
+      recipients: null,
+      error: "OneSignal API error (500)",
+    });
+
+    const formData = buildSermonFormData({ notify_subscribers: "on" });
+
+    await expect(createSermonAction({}, formData)).rejects.toThrow(
+      "NEXT_REDIRECT"
+    );
+
+    expect(insertedPayloads).toHaveLength(1);
+    expect(mockDispatchAndLogPushNotification).toHaveBeenCalledTimes(1);
+    expect(mockRedirect).toHaveBeenCalledWith("/admin/sermons?push=failed");
+  });
+
+  it("aborts sermon push notification without falling back to sermons when segment lookup fails", async () => {
+    mockGetOneSignalServerStatus.mockReturnValue({
+      configured: true,
+      hasAppId: true,
+      hasRestApiKey: true,
+    });
+    mockWordSegmentLookupResult.mockResolvedValueOnce({
+      data: null,
+      error: { message: "Database lookup failed" },
+    });
+
+    const formData = buildSermonFormData({ notify_subscribers: "on" });
+
+    await expect(createSermonAction({}, formData)).rejects.toThrow(
+      "NEXT_REDIRECT"
+    );
+
+    expect(insertedPayloads).toHaveLength(1);
+    expect(mockDispatchAndLogPushNotification).not.toHaveBeenCalled();
+    expect(mockRedirect).toHaveBeenCalledWith("/admin/sermons?push=failed");
   });
 });

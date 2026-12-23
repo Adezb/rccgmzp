@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireActiveAdmin } from "@/lib/auth/admin";
 import { extractStorageObjectPath } from "@/lib/media/storage";
+import {
+  dispatchAndLogPushNotification,
+  getOneSignalServerStatus,
+} from "@/lib/push/onesignal";
+import { composeEventPushDraft } from "@/lib/push/topics";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { eventFormSchema } from "@/lib/validators/event";
 import { slugifyText } from "@/lib/validators/sermon";
@@ -39,6 +44,51 @@ async function cleanupOldEventFlyer(
   await supabase.storage.from("event-flyers").remove([path]);
 }
 
+async function maybeNotifyEventSubscribers(params: {
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+  adminId: string;
+  eventId: string;
+  title: string;
+  theme: string | null;
+  startAt: string;
+  location: string;
+}): Promise<"sent" | "zero" | "failed" | "unconfigured"> {
+  const status = getOneSignalServerStatus();
+  if (!status.configured) {
+    return "unconfigured";
+  }
+
+  try {
+    const draft = composeEventPushDraft({
+      title: params.title,
+      theme: params.theme,
+      startAtIso: params.startAt,
+      location: params.location,
+    });
+
+    const result = await dispatchAndLogPushNotification(
+      params.supabase,
+      params.adminId,
+      {
+        topic: draft.topic,
+        title: draft.title,
+        body: draft.body,
+        targetPath: draft.targetPath,
+        sourceType: "event",
+        sourceId: params.eventId,
+      }
+    );
+
+    revalidatePath("/admin/notifications");
+    if (result.skipped) return "unconfigured";
+    if (!result.ok) return "failed";
+    if (result.recipients === 0) return "zero";
+    return "sent";
+  } catch {
+    return "failed";
+  }
+}
+
 export async function createEventAction(
   _prevState: EventActionState,
   formData: FormData
@@ -57,32 +107,53 @@ export async function createEventAction(
   const isManualSlug = Boolean(parsed.data.slug);
   const supabase = await createSupabaseServerClient();
 
+  const notifySubscribers = formData.get("notify_subscribers") === "on";
+
   let targetSlug = baseSlug;
   let attempt = 0;
 
   while (attempt < 3) {
-    const { error } = await supabase.from("events").insert({
-      slug: targetSlug,
-      title: parsed.data.title,
-      theme: parsed.data.theme,
-      description: parsed.data.description,
-      start_at: parsed.data.start_at,
-      end_at: parsed.data.end_at,
-      location: parsed.data.location,
-      flyer_image_url: parsed.data.flyer_image_url,
-      is_featured: parsed.data.is_featured,
-      is_published: parsed.data.is_published,
-      created_by: admin.id,
-    });
+    const { data: created, error } = await supabase
+      .from("events")
+      .insert({
+        slug: targetSlug,
+        title: parsed.data.title,
+        theme: parsed.data.theme,
+        description: parsed.data.description,
+        start_at: parsed.data.start_at,
+        end_at: parsed.data.end_at,
+        location: parsed.data.location,
+        flyer_image_url: parsed.data.flyer_image_url,
+        is_featured: parsed.data.is_featured,
+        is_published: parsed.data.is_published,
+        created_by: admin.id,
+      })
+      .select("id")
+      .single();
 
-    if (!error) {
+    if (!error && created) {
+      let pushStatus: string | null = null;
+      if (notifySubscribers && parsed.data.is_published) {
+        pushStatus = await maybeNotifyEventSubscribers({
+          supabase,
+          adminId: admin.id,
+          eventId: created.id,
+          title: parsed.data.title,
+          theme: parsed.data.theme,
+          startAt: parsed.data.start_at,
+          location: parsed.data.location,
+        });
+      }
+
       revalidatePath("/events");
       revalidatePath("/admin");
       revalidatePath("/admin/events");
-      redirect("/admin/events");
+      redirect(
+        pushStatus ? `/admin/events?push=${pushStatus}` : "/admin/events"
+      );
     }
 
-    if (error.code === "23505") {
+    if (error?.code === "23505") {
       if (isManualSlug) {
         return {
           error: "An event with this URL slug already exists.",
@@ -94,7 +165,7 @@ export async function createEventAction(
       continue;
     }
 
-    return { error: error.message || "Could not create event." };
+    return { error: error?.message || "Could not create event." };
   }
 
   return { error: "Could not generate a unique URL slug. Please enter one manually." };
@@ -105,7 +176,7 @@ export async function updateEventAction(
   _prevState: EventActionState,
   formData: FormData
 ): Promise<EventActionState> {
-  await requireActiveAdmin();
+  const admin = await requireActiveAdmin();
   const parsed = parseEventFormData(formData);
 
   if (!parsed.success) {
@@ -160,10 +231,24 @@ export async function updateEventAction(
     parsed.data.flyer_image_url
   );
 
+  const notifySubscribers = formData.get("notify_subscribers") === "on";
+  let pushStatus: string | null = null;
+  if (notifySubscribers && parsed.data.is_published) {
+    pushStatus = await maybeNotifyEventSubscribers({
+      supabase,
+      adminId: admin.id,
+      eventId,
+      title: parsed.data.title,
+      theme: parsed.data.theme,
+      startAt: parsed.data.start_at,
+      location: parsed.data.location,
+    });
+  }
+
   revalidatePath("/events");
   revalidatePath("/admin");
   revalidatePath("/admin/events");
-  redirect("/admin/events");
+  redirect(pushStatus ? `/admin/events?push=${pushStatus}` : "/admin/events");
 }
 
 export async function toggleEventPublishAction(formData: FormData): Promise<void> {

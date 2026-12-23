@@ -152,12 +152,28 @@ erDiagram
         timestamptz updated_at
     }
 
+    PUSH_NOTIFICATION_LOGS {
+        uuid id PK
+        text topic
+        text title
+        text body
+        text target_url
+        text source_type
+        uuid source_id
+        text onesignal_notification_id
+        text status
+        text error_message
+        uuid sent_by FK
+        timestamptz created_at
+    }
+
     ADMIN_PROFILES ||--o{ SERMONS : "authors"
     WORD_SEGMENTS ||--o{ SERMONS : "categorizes"
     ADMIN_PROFILES ||--o{ EVENTS : "creates"
     ADMIN_PROFILES ||--o{ GALLERY_ITEMS : "uploads"
     ADMIN_PROFILES ||--o{ HYMNS : "manages"
     ADMIN_PROFILES ||--o{ LIVE_PROJECTION_STATE : "controls"
+    ADMIN_PROFILES ||--o{ PUSH_NOTIFICATION_LOGS : "dispatches"
     HYMNS ||--o{ LIVE_PROJECTION_STATE : "projects"
 ```
 
@@ -177,6 +193,7 @@ All `public` objects start with `REVOKE ALL ... FROM PUBLIC, anon, authenticated
 | `public.gallery_items` | NONE | `SELECT` | `SELECT, INSERT, UPDATE, DELETE` | Full |
 | `public.hymns` | NONE | `SELECT` | `SELECT, INSERT, UPDATE, DELETE` | Full |
 | `public.live_projection_state` | NONE | `SELECT` | `SELECT, UPDATE` | Full |
+| `public.push_notification_logs` | NONE | **NONE** | `SELECT, INSERT` (immutable) | Full |
 | `public.testimonies` (base) | NONE | **`INSERT` ONLY** (zero `SELECT`) | `SELECT, INSERT, UPDATE, DELETE` | Full |
 | `public.prayer_requests` | NONE | **`INSERT` ONLY** (zero `SELECT`) | `SELECT, INSERT, UPDATE, DELETE` | Full |
 | `public.contact_messages` | NONE | **`INSERT` ONLY** (zero `SELECT`) | `SELECT, INSERT, UPDATE, DELETE` | Full |
@@ -212,6 +229,7 @@ Every table uses **separate policies explicitly scoped `TO anon` and `TO authent
 | `gallery_items` | `SELECT`: `is_published = true` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `hymns` | `SELECT`: `is_published = true` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `live_projection_state` | `SELECT`: `id = 1` | `SELECT, UPDATE (id = 1, USING + WITH CHECK)`: `public.is_active_admin()` |
+| `push_notification_logs` | *(None)* | `SELECT, INSERT (WITH CHECK)`: `(SELECT public.is_active_admin())` |
 | `testimonies` | `INSERT`: `status = 'pending' AND is_read_in_service = false` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `prayer_requests` | `INSERT`: `status = 'new'` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `contact_messages` | `INSERT`: `status = 'new'` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
@@ -226,7 +244,7 @@ Every table uses **separate policies explicitly scoped `TO anon` and `TO authent
 - `public.guard_system_word_segments()` (`BEFORE UPDATE`, `SECURITY INVOKER`, `SET search_path = ''`) blocks changing `is_system`, renaming system `slug`, or deactivating the core `sermons` segment.
 - `public.set_default_sermon_segment()` (`BEFORE INSERT`, `SECURITY INVOKER`, `SET search_path = ''`) defaults omitted `segment_id` on `public.sermons` to the seeded `sermons` segment (`ON DELETE RESTRICT` FK).
 - `public.live_projection_state` is added to publication `supabase_realtime` (`id = 1` singleton row), enforcing `slide_type IN ('title', 'stanza', 'chorus', 'notice', 'custom', 'video', 'anthem')` (reusing `stanza_index` `0..8` for the built-in 9-slide Church Anthem) and `font_scale IN ('normal', 'large', 'xlarge', 'xxlarge')`.
-- B-tree indexes: `word_segments(sort_order ASC, name ASC) WHERE is_active = true`, `word_segments(sort_order ASC, name ASC)`, `sermons(segment_id, is_published, sermon_date DESC)`, `sermons(is_published, sermon_date DESC)`, `events(is_published, start_at)`, `gallery_items(is_published, display_order, created_at DESC)`, `hymns(hymn_number ASC) WHERE is_published = true`, `hymns(is_published, updated_at DESC)`, `hymns(created_by)`, `live_projection_state(active_hymn_number)`, `live_projection_state(updated_by)`, `testimonies(status, consent_publish_online, created_at DESC)`, `testimonies(status, consent_read_in_service, is_read_in_service)`, `prayer_requests(status, created_at DESC)`, `contact_messages(status, created_at DESC)`, `private.rate_limits(window_start)`.
+- B-tree indexes: `word_segments(sort_order ASC, name ASC) WHERE is_active = true`, `word_segments(sort_order ASC, name ASC)`, `sermons(segment_id, is_published, sermon_date DESC)`, `sermons(is_published, sermon_date DESC)`, `events(is_published, start_at)`, `gallery_items(is_published, display_order, created_at DESC)`, `hymns(hymn_number ASC) WHERE is_published = true`, `hymns(is_published, updated_at DESC)`, `hymns(created_by)`, `live_projection_state(active_hymn_number)`, `live_projection_state(updated_by)`, `testimonies(status, consent_publish_online, created_at DESC)`, `testimonies(status, consent_read_in_service, is_read_in_service)`, `prayer_requests(status, created_at DESC)`, `contact_messages(status, created_at DESC)`, `push_notification_logs(created_at DESC)`, `push_notification_logs(source_type, source_id, created_at DESC) WHERE source_id IS NOT NULL`, `push_notification_logs(sent_by) WHERE sent_by IS NOT NULL`, `private.rate_limits(window_start)`.
 
 ### 5.2 Storage Buckets (`storage.buckets` + `storage.objects`)
 | Bucket ID | Public Read | Size Limit | Allowed MIME Types | Admin Policy (`storage.objects`) |

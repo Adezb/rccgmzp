@@ -1,6 +1,6 @@
 "use client";
 
-import { Headphones, ImageIcon, Trash2, Upload } from "lucide-react";
+import { Bell, Headphones, ImageIcon, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { SermonActionState } from "@/app/admin/(dashboard)/sermons/actions";
@@ -11,7 +11,10 @@ import {
   validateAudioMp3File,
 } from "@/lib/media/compress-image";
 import { DEFAULT_SERMON_COVER_IMAGE } from "@/lib/media/storage";
+import { composeSermonPushDraft, getAudienceLabel } from "@/lib/push/topics";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { formatLagosEventDateTime } from "@/lib/validators/event";
+import { slugifyText } from "@/lib/validators/sermon";
 import {
   extractPlainTextFromRichText,
   parseRichTextDoc,
@@ -27,6 +30,8 @@ interface SermonFormProps {
   segments: WordSegment[];
   defaultSegmentId?: string;
   initialSermon?: Sermon;
+  isPushConfigured?: boolean;
+  lastNotifiedAt?: string | null;
   submitLabel: string;
 }
 
@@ -79,6 +84,8 @@ export function SermonForm({
   segments,
   defaultSegmentId,
   initialSermon,
+  isPushConfigured = false,
+  lastNotifiedAt = null,
   submitLabel,
 }: SermonFormProps) {
   const [state, formAction, isPending] = useActionState<
@@ -117,6 +124,7 @@ export function SermonForm({
   const [isPublished, setIsPublished] = useState(
     initialSermon?.is_published ?? true
   );
+  const [notifySubscribers, setNotifySubscribers] = useState(false);
 
   const initialRichDoc = useMemo(() => {
     const parsed = parseRichTextDoc(initialSermon?.content_json);
@@ -261,6 +269,29 @@ export function SermonForm({
   const bodyError =
     state.fieldErrors?.content_json?.[0] ??
     state.fieldErrors?.devotional_text?.[0];
+
+  const canNotify = isPublished && isPushConfigured;
+  const pushPreview = useMemo(
+    () =>
+      composeSermonPushDraft({
+        segmentSlug: activeSegment?.slug,
+        title,
+        preacher,
+        scriptureReference,
+        memoryVerse,
+        devotionalText: plainTextValue,
+        slug: slug || slugifyText(title) || "sermon",
+      }),
+    [
+      activeSegment?.slug,
+      title,
+      preacher,
+      scriptureReference,
+      memoryVerse,
+      plainTextValue,
+      slug,
+    ]
+  );
 
   const busy = isPending || uploadingCover || uploadingAudio;
   const activeCoverPreview = coverPreviewUrl ?? (coverUrl || null);
@@ -671,21 +702,78 @@ export function SermonForm({
         </div>
       </fieldset>
 
-      <div className="flex items-center gap-3">
-        <input
-          id="sermon-published"
-          name="is_published"
-          type="checkbox"
-          checked={isPublished}
-          onChange={(e) => setIsPublished(e.target.checked)}
-          className="size-5 rounded border-[#475569] accent-[#0b1d3a]"
-        />
-        <label
-          htmlFor="sermon-published"
-          className="text-sm font-semibold text-[#0b1d3a]"
-        >
-          Publish immediately on public website
-        </label>
+      <div className="space-y-4">
+        <div className="flex items-center gap-3">
+          <input
+            id="sermon-published"
+            name="is_published"
+            type="checkbox"
+            checked={isPublished}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setIsPublished(checked);
+              if (!checked) setNotifySubscribers(false);
+            }}
+            className="size-5 rounded border-[#475569] accent-[#0b1d3a]"
+          />
+          <label
+            htmlFor="sermon-published"
+            className="text-sm font-semibold text-[#0b1d3a]"
+          >
+            Publish immediately on public website
+          </label>
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-[#0b1d3a]/15 bg-[#faf9f6] p-4">
+          <div className="flex items-start gap-3">
+            <input
+              id="sermon-notify-subscribers"
+              name="notify_subscribers"
+              type="checkbox"
+              checked={notifySubscribers && canNotify}
+              disabled={!canNotify}
+              onChange={(e) => setNotifySubscribers(e.target.checked)}
+              className="mt-0.5 size-5 rounded border-[#475569] accent-[#0b1d3a] disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <div className="space-y-1">
+              <label
+                htmlFor="sermon-notify-subscribers"
+                className="flex items-center gap-2 text-sm font-semibold text-[#0b1d3a]"
+              >
+                <Bell aria-hidden="true" className="size-4 text-[#9a7209]" />
+                <span>Notify push subscribers when saved</span>
+              </label>
+              <p className="text-xs text-[#64748b]">
+                {!isPushConfigured
+                  ? "Push alerts are not configured yet (set OneSignal keys to enable)."
+                  : !isPublished
+                    ? "Enable 'Publish immediately' above before sending a subscriber alert."
+                    : `Targets the ${getAudienceLabel(pushPreview.topic)} audience. Unchecked by default so routine edits never spam members.`}
+              </p>
+              {lastNotifiedAt ? (
+                <p className="text-xs font-medium text-[#9a7209]">
+                  Already notified on {formatLagosEventDateTime(lastNotifiedAt)}.
+                  Leave unchecked for routine edits.
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {notifySubscribers && canNotify ? (
+            <div className="rounded-lg border border-[#c59b27]/45 bg-white p-3 text-xs">
+              <p className="font-bold text-[#16325c] uppercase">
+                Push Alert Preview · {getAudienceLabel(pushPreview.topic)}
+              </p>
+              <p className="mt-1 font-semibold text-[#0b1d3a]">
+                {pushPreview.title}
+              </p>
+              <p className="mt-0.5 text-[#475569]">{pushPreview.body}</p>
+              <p className="mt-1 font-mono text-[11px] text-[#9a7209]">
+                {pushPreview.targetPath}
+              </p>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-[#0b1d3a]/10 pt-5">

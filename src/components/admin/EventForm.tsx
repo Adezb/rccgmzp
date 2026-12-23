@@ -1,13 +1,18 @@
 "use client";
 
-import { ImageIcon, Trash2, Upload } from "lucide-react";
+import { Bell, ImageIcon, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import type { EventActionState } from "@/app/admin/(dashboard)/events/actions";
 import { Button } from "@/components/ui/Button";
 import { compressImageForUpload } from "@/lib/media/compress-image";
+import { composeEventPushDraft, getAudienceLabel } from "@/lib/push/topics";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { toLagosDateTimeLocalInput } from "@/lib/validators/event";
+import {
+  formatLagosEventDateTime,
+  normalizeLagosDateTimeToIso,
+  toLagosDateTimeLocalInput,
+} from "@/lib/validators/event";
 import type { EventItem } from "@/types/database";
 
 interface EventFormProps {
@@ -16,6 +21,8 @@ interface EventFormProps {
     formData: FormData
   ) => Promise<EventActionState>;
   initialEvent?: EventItem;
+  isPushConfigured?: boolean;
+  lastNotifiedAt?: string | null;
   submitLabel: string;
 }
 
@@ -26,12 +33,28 @@ function sanitizeFilename(name: string): string {
 export function EventForm({
   action,
   initialEvent,
+  isPushConfigured = false,
+  lastNotifiedAt = null,
   submitLabel,
 }: EventFormProps) {
   const [state, formAction, isPending] = useActionState<
     EventActionState,
     FormData
   >(action, {});
+
+  const [title, setTitle] = useState(initialEvent?.title ?? "");
+  const [theme, setTheme] = useState(initialEvent?.theme ?? "");
+  const [startAt, setStartAt] = useState(() =>
+    toLagosDateTimeLocalInput(initialEvent?.start_at)
+  );
+  const [location, setLocation] = useState(
+    initialEvent?.location ??
+      "RCCG Mount Zion Parish, 45 Yetunde Brown Street, Ifako, Gbagada"
+  );
+  const [isPublished, setIsPublished] = useState(
+    initialEvent?.is_published ?? true
+  );
+  const [notifySubscribers, setNotifySubscribers] = useState(false);
 
   const [flyerUrl, setFlyerUrl] = useState(
     initialEvent?.flyer_image_url ?? ""
@@ -104,6 +127,18 @@ export function EventForm({
 
   const busy = isPending || uploadingFlyer;
   const activePreview = flyerPreviewUrl ?? (flyerUrl || null);
+  const canNotify = isPublished && isPushConfigured;
+
+  const pushPreview = useMemo(
+    () =>
+      composeEventPushDraft({
+        title,
+        theme,
+        startAtIso: normalizeLagosDateTimeToIso(startAt),
+        location,
+      }),
+    [title, theme, startAt, location]
+  );
 
   return (
     <form
@@ -133,7 +168,8 @@ export function EventForm({
             name="title"
             type="text"
             required
-            defaultValue={initialEvent?.title ?? ""}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
           {state.fieldErrors?.title?.[0] ? (
@@ -154,7 +190,8 @@ export function EventForm({
             id="event-theme"
             name="theme"
             type="text"
-            defaultValue={initialEvent?.theme ?? ""}
+            value={theme}
+            onChange={(e) => setTheme(e.target.value)}
             placeholder="e.g. Possessing Your Possessions"
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
@@ -178,7 +215,8 @@ export function EventForm({
             name="start_at"
             type="datetime-local"
             required
-            defaultValue={toLagosDateTimeLocalInput(initialEvent?.start_at)}
+            value={startAt}
+            onChange={(e) => setStartAt(e.target.value)}
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
           {state.fieldErrors?.start_at?.[0] ? (
@@ -221,10 +259,8 @@ export function EventForm({
             name="location"
             type="text"
             required
-            defaultValue={
-              initialEvent?.location ??
-              "RCCG Mount Zion Parish, 45 Yetunde Brown Street, Ifako, Gbagada"
-            }
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
           {state.fieldErrors?.location?.[0] ? (
@@ -348,37 +384,95 @@ export function EventForm({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap gap-6">
-        <div className="flex items-center gap-3">
-          <input
-            id="event-featured"
-            name="is_featured"
-            type="checkbox"
-            defaultChecked={initialEvent?.is_featured ?? false}
-            className="size-5 rounded border-[#475569] accent-[#0b1d3a]"
-          />
-          <label
-            htmlFor="event-featured"
-            className="text-sm font-semibold text-[#0b1d3a]"
-          >
-            Highlight as featured event
-          </label>
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-6">
+          <div className="flex items-center gap-3">
+            <input
+              id="event-featured"
+              name="is_featured"
+              type="checkbox"
+              defaultChecked={initialEvent?.is_featured ?? false}
+              className="size-5 rounded border-[#475569] accent-[#0b1d3a]"
+            />
+            <label
+              htmlFor="event-featured"
+              className="text-sm font-semibold text-[#0b1d3a]"
+            >
+              Highlight as featured event
+            </label>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <input
+              id="event-published"
+              name="is_published"
+              type="checkbox"
+              checked={isPublished}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIsPublished(checked);
+                if (!checked) setNotifySubscribers(false);
+              }}
+              className="size-5 rounded border-[#475569] accent-[#0b1d3a]"
+            />
+            <label
+              htmlFor="event-published"
+              className="text-sm font-semibold text-[#0b1d3a]"
+            >
+              Publish immediately on public events page
+            </label>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <input
-            id="event-published"
-            name="is_published"
-            type="checkbox"
-            defaultChecked={initialEvent?.is_published ?? true}
-            className="size-5 rounded border-[#475569] accent-[#0b1d3a]"
-          />
-          <label
-            htmlFor="event-published"
-            className="text-sm font-semibold text-[#0b1d3a]"
-          >
-            Publish immediately on public events page
-          </label>
+        <div className="space-y-3 rounded-xl border border-[#0b1d3a]/15 bg-[#faf9f6] p-4">
+          <div className="flex items-start gap-3">
+            <input
+              id="event-notify-subscribers"
+              name="notify_subscribers"
+              type="checkbox"
+              checked={notifySubscribers && canNotify}
+              disabled={!canNotify}
+              onChange={(e) => setNotifySubscribers(e.target.checked)}
+              className="mt-0.5 size-5 rounded border-[#475569] accent-[#0b1d3a] disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <div className="space-y-1">
+              <label
+                htmlFor="event-notify-subscribers"
+                className="flex items-center gap-2 text-sm font-semibold text-[#0b1d3a]"
+              >
+                <Bell aria-hidden="true" className="size-4 text-[#9a7209]" />
+                <span>Notify push subscribers when saved</span>
+              </label>
+              <p className="text-xs text-[#64748b]">
+                {!isPushConfigured
+                  ? "Push alerts are not configured yet (set OneSignal keys to enable)."
+                  : !isPublished
+                    ? "Enable 'Publish immediately' above before sending a subscriber alert."
+                    : "Targets the Upcoming Parish Events audience. Unchecked by default so routine edits never spam members."}
+              </p>
+              {lastNotifiedAt ? (
+                <p className="text-xs font-medium text-[#9a7209]">
+                  Already notified on {formatLagosEventDateTime(lastNotifiedAt)}.
+                  Leave unchecked for routine edits.
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {notifySubscribers && canNotify ? (
+            <div className="rounded-lg border border-[#c59b27]/45 bg-white p-3 text-xs">
+              <p className="font-bold text-[#16325c] uppercase">
+                Push Alert Preview · {getAudienceLabel(pushPreview.topic)}
+              </p>
+              <p className="mt-1 font-semibold text-[#0b1d3a]">
+                {pushPreview.title}
+              </p>
+              <p className="mt-0.5 text-[#475569]">{pushPreview.body}</p>
+              <p className="mt-1 font-mono text-[11px] text-[#9a7209]">
+                {pushPreview.targetPath}
+              </p>
+            </div>
+          ) : null}
         </div>
       </div>
 

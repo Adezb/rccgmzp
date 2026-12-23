@@ -8,6 +8,8 @@ import {
   Video,
 } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
+import { AdminPushStatusToast } from "@/components/admin/AdminPushStatusToast";
 import { ConfirmDeleteButton } from "@/components/admin/ConfirmDeleteButton";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
@@ -80,6 +82,9 @@ export default async function AdminSermonsPage({
 
   return (
     <section aria-labelledby="admin-sermons-heading" className="space-y-6">
+      <Suspense fallback={null}>
+        <AdminPushStatusToast />
+      </Suspense>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1

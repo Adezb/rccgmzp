@@ -128,5 +128,9 @@ export async function cleanupE2EData(
       .from("hymns")
       .delete()
       .like("title_en", tagPattern),
+    adminClient
+      .from("push_notification_logs")
+      .delete()
+      .like("title", tagPattern),
   ]);
 }

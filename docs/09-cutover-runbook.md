@@ -112,6 +112,8 @@ Configure **all** variables below under Vercel **Production** scope:
 | `PRAYER_INBOX_EMAIL` | Yes | `prayer@rccgmzp.com` | Recipient for `/prayer-request` submissions. |
 | `INFO_INBOX_EMAIL` | Yes | `info@rccgmzp.com` | Recipient for `/contact` inquiries. |
 | `NEXT_PUBLIC_SITE_URL` | Yes | `https://rccgmzp.com` | Canonical production origin. |
+| `NEXT_PUBLIC_ONESIGNAL_APP_ID` | Optional (Push) | UUID from OneSignal Dashboard (`Settings -> Keys & IDs`) | Public Web Push App ID for `OneSignalProvider` (gracefully disabled if unset). |
+| `ONESIGNAL_REST_API_KEY` | Optional (Secret) | Server REST API Key from OneSignal Dashboard | Used server-only in `src/lib/push/onesignal.ts` (`Authorization: Key ...`). Keep **Sensitive** toggle ON. |
 
 **Generate fresh `RATE_LIMIT_SALT` commands:**
 - **macOS / Linux / Git Bash:**

@@ -10,12 +10,15 @@ flowchart TD
     Supabase["Supabase rccg-mzp (Postgres, Auth, Storage, RPCs)"]
     Resend["Resend API (send.rccgmzp.com)"]
     Zoho["Zoho Mail (admin@, info@, prayer@rccgmzp.com)"]
+    OneSignal["OneSignal Web Push (api.onesignal.com / cdn.onesignal.com)"]
     ExtMedia["External Embeds (YouTube NoCookie & Google Maps)"]
 
     Visitor -->|"HTTPS Browse & Submit Forms"| WebApp
     Admin -->|"HTTPS Admin CMS & Client Pulpit PDF"| WebApp
     WebApp -->|"SSR Queries, Anon Inserts, RPCs"| Supabase
     WebApp -->|"Transactional Notifications"| Resend
+    WebApp -->|"Server REST Push & Scoped /push/onesignal/ SW"| OneSignal
+    OneSignal -->|"Web Push Alerts"| Visitor
     Resend -->|"Delivers Notifications"| Zoho
     Visitor -.->|"Embedded Media & Map"| ExtMedia
 ```
@@ -27,8 +30,10 @@ flowchart TD
 ```mermaid
 flowchart LR
     subgraph Browser["Client Browser (360px - 1440px+)"]
-        PublicUI["Public Pages (RSC + Client Controls)"]
+        PublicUI["Public Pages (RSC + Client Controls + OneSignalProvider)"]
         AdminUI["Admin CMS (WebP Compressor + Client PDF Blob)"]
+        RootSW["Root SW (/sw.js, scope /) — Excludes /admin, /api, /project, /push/*"]
+        PushSW["Push SW (/push/onesignal/OneSignalSDKWorker.js, scope /push/onesignal/)"]
     end
 
     subgraph Vercel["Vercel Hobby (Next.js 15 App Router)"]
@@ -40,7 +45,7 @@ flowchart LR
 
     subgraph SupabaseProj["Supabase rccg-mzp (pealdguwxukufodoupbp)"]
         Auth["Supabase Auth (SSR Cookies)"]
-        DB["Postgres 15+ (7 Tables + private.rate_limits)"]
+        DB["Postgres 15+ (10 Public Tables + private.rate_limits)"]
         RPCs["SECURITY DEFINER RPCs (get_public_testimonies, check_rate_limit)"]
         Storage["Storage Buckets (512 KB WebP/JPEG, 25 MB MP3)"]
     end

@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireActiveAdmin } from "@/lib/auth/admin";
 import { extractStorageObjectPath } from "@/lib/media/storage";
+import {
+  dispatchAndLogPushNotification,
+  getOneSignalServerStatus,
+} from "@/lib/push/onesignal";
+import { composeSermonPushDraft } from "@/lib/push/topics";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { sermonFormSchema, slugifyText } from "@/lib/validators/sermon";
 import type { Json } from "@/types/database";
@@ -65,6 +70,114 @@ async function cleanupReplacedAssets(
   }
 }
 
+async function resolveSegmentSlugBounded(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  segmentId: string
+): Promise<{ slug: string | null; errorMessage?: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const res = await Promise.race([
+      Promise.resolve(
+        supabase
+          .from("word_segments")
+          .select("slug")
+          .eq("id", segmentId)
+          .maybeSingle()
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("Timed out resolving word segment slug."));
+        }, 2000);
+      }),
+    ]);
+
+    if (res.error || !res.data?.slug) {
+      return {
+        slug: null,
+        errorMessage: res.error?.message ?? "Segment not found.",
+      };
+    }
+
+    return { slug: res.data.slug };
+  } catch (err) {
+    return {
+      slug: null,
+      errorMessage:
+        err instanceof Error ? err.message : "Segment lookup failed.",
+    };
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function maybeNotifySermonSubscribers(params: {
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+  adminId: string;
+  sermonId: string;
+  segmentId: string;
+  slug: string;
+  title: string;
+  preacher: string;
+  scriptureReference: string | null;
+  memoryVerse: string | null;
+  devotionalText: string;
+}): Promise<"sent" | "zero" | "failed" | "unconfigured"> {
+  const status = getOneSignalServerStatus();
+  if (!status.configured) {
+    return "unconfigured";
+  }
+
+  try {
+    const segmentResolution = await resolveSegmentSlugBounded(
+      params.supabase,
+      params.segmentId
+    );
+    if (!segmentResolution.slug) {
+      console.error(
+        "[push] Skipping sermon push: could not resolve segment slug",
+        {
+          segmentId: params.segmentId,
+          error: segmentResolution.errorMessage,
+        }
+      );
+      return "failed";
+    }
+
+    const draft = composeSermonPushDraft({
+      segmentSlug: segmentResolution.slug,
+      title: params.title,
+      preacher: params.preacher,
+      scriptureReference: params.scriptureReference,
+      memoryVerse: params.memoryVerse,
+      devotionalText: params.devotionalText,
+      slug: params.slug,
+    });
+
+    const result = await dispatchAndLogPushNotification(
+      params.supabase,
+      params.adminId,
+      {
+        topic: draft.topic,
+        title: draft.title,
+        body: draft.body,
+        targetPath: draft.targetPath,
+        sourceType: "sermon",
+        sourceId: params.sermonId,
+      }
+    );
+
+    revalidatePath("/admin/notifications");
+    if (result.skipped) return "unconfigured";
+    if (!result.ok) return "failed";
+    if (result.recipients === 0) return "zero";
+    return "sent";
+  } catch {
+    return "failed";
+  }
+}
+
 export async function createSermonAction(
   _prevState: SermonActionState,
   formData: FormData
@@ -107,39 +220,63 @@ export async function createSermonAction(
   const baseSlug = parsed.data.slug || slugifyText(parsed.data.title) || "sermon";
   const isManualSlug = Boolean(parsed.data.slug);
 
+  const notifySubscribers = formData.get("notify_subscribers") === "on";
+
   let targetSlug = baseSlug;
   let attempt = 0;
 
   while (attempt < 3) {
-    const { error } = await supabase.from("sermons").insert({
-      segment_id: segmentId,
-      slug: targetSlug,
-      title: parsed.data.title,
-      preacher: parsed.data.preacher,
-      scripture_reference: parsed.data.scripture_reference,
-      memory_verse: parsed.data.memory_verse,
-      attribution: parsed.data.attribution,
-      sermon_date: parsed.data.sermon_date,
-      devotional_text: parsed.data.devotional_text,
-      content_json: parsed.data.content_json as unknown as Json,
-      youtube_url: parsed.data.youtube_url,
-      cover_image_url: parsed.data.cover_image_url,
-      audio_mp3_url: parsed.data.audio_mp3_url,
-      is_published: parsed.data.is_published,
-      created_by: admin.id,
-    });
+    const { data: created, error } = await supabase
+      .from("sermons")
+      .insert({
+        segment_id: segmentId,
+        slug: targetSlug,
+        title: parsed.data.title,
+        preacher: parsed.data.preacher,
+        scripture_reference: parsed.data.scripture_reference,
+        memory_verse: parsed.data.memory_verse,
+        attribution: parsed.data.attribution,
+        sermon_date: parsed.data.sermon_date,
+        devotional_text: parsed.data.devotional_text,
+        content_json: parsed.data.content_json as unknown as Json,
+        youtube_url: parsed.data.youtube_url,
+        cover_image_url: parsed.data.cover_image_url,
+        audio_mp3_url: parsed.data.audio_mp3_url,
+        is_published: parsed.data.is_published,
+        created_by: admin.id,
+      })
+      .select("id")
+      .single();
 
-    if (!error) {
+    if (!error && created) {
+      let pushStatus: string | null = null;
+      if (notifySubscribers && parsed.data.is_published) {
+        pushStatus = await maybeNotifySermonSubscribers({
+          supabase,
+          adminId: admin.id,
+          sermonId: created.id,
+          segmentId,
+          slug: targetSlug,
+          title: parsed.data.title,
+          preacher: parsed.data.preacher,
+          scriptureReference: parsed.data.scripture_reference,
+          memoryVerse: parsed.data.memory_verse,
+          devotionalText: parsed.data.devotional_text,
+        });
+      }
+
       revalidatePath("/");
       revalidatePath("/sermons");
       revalidatePath(`/sermons/${targetSlug}`);
       revalidatePath("/admin");
       revalidatePath("/admin/sermons");
       revalidatePath("/admin/sermons/segments");
-      redirect("/admin/sermons");
+      redirect(
+        pushStatus ? `/admin/sermons?push=${pushStatus}` : "/admin/sermons"
+      );
     }
 
-    if (error.code === "23505") {
+    if (error?.code === "23505") {
       if (isManualSlug) {
         return {
           error: "An entry with this URL slug already exists.",
@@ -151,7 +288,7 @@ export async function createSermonAction(
       continue;
     }
 
-    return { error: error.message || "Could not save entry." };
+    return { error: error?.message || "Could not save entry." };
   }
 
   return {
@@ -164,7 +301,7 @@ export async function updateSermonAction(
   _prevState: SermonActionState,
   formData: FormData
 ): Promise<SermonActionState> {
-  await requireActiveAdmin();
+  const admin = await requireActiveAdmin();
   const parsed = parseFormPayload(formData);
 
   if (!parsed.success) {
@@ -240,6 +377,23 @@ export async function updateSermonAction(
     parsed.data.audio_mp3_url
   );
 
+  const notifySubscribers = formData.get("notify_subscribers") === "on";
+  let pushStatus: string | null = null;
+  if (notifySubscribers && parsed.data.is_published) {
+    pushStatus = await maybeNotifySermonSubscribers({
+      supabase,
+      adminId: admin.id,
+      sermonId,
+      segmentId: nextSegmentId,
+      slug: nextSlug,
+      title: parsed.data.title,
+      preacher: parsed.data.preacher,
+      scriptureReference: parsed.data.scripture_reference,
+      memoryVerse: parsed.data.memory_verse,
+      devotionalText: parsed.data.devotional_text,
+    });
+  }
+
   revalidatePath("/");
   revalidatePath("/sermons");
   revalidatePath(`/sermons/${existing.slug}`);
@@ -247,7 +401,7 @@ export async function updateSermonAction(
   revalidatePath("/admin");
   revalidatePath("/admin/sermons");
   revalidatePath("/admin/sermons/segments");
-  redirect("/admin/sermons");
+  redirect(pushStatus ? `/admin/sermons?push=${pushStatus}` : "/admin/sermons");
 }
 
 export async function toggleSermonPublishAction(formData: FormData): Promise<void> {

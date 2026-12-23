@@ -350,6 +350,59 @@ export type Database = {
         };
         Relationships: [];
       };
+      push_notification_logs: {
+        Row: {
+          body: string;
+          created_at: string;
+          error_message: string | null;
+          id: string;
+          onesignal_notification_id: string | null;
+          sent_by: string | null;
+          source_id: string | null;
+          source_type: string;
+          status: string;
+          target_url: string;
+          title: string;
+          topic: string;
+        };
+        Insert: {
+          body: string;
+          created_at?: string;
+          error_message?: string | null;
+          id?: string;
+          onesignal_notification_id?: string | null;
+          sent_by?: string | null;
+          source_id?: string | null;
+          source_type: string;
+          status: string;
+          target_url: string;
+          title: string;
+          topic: string;
+        };
+        Update: {
+          body?: string;
+          created_at?: string;
+          error_message?: string | null;
+          id?: string;
+          onesignal_notification_id?: string | null;
+          sent_by?: string | null;
+          source_id?: string | null;
+          source_type?: string;
+          status?: string;
+          target_url?: string;
+          title?: string;
+          topic?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "push_notification_logs_sent_by_fkey";
+            columns: ["sent_by"];
+            isOneToOne: false;
+            referencedRelation: "admin_profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       sermons: {
         Row: {
           attribution: string | null;
@@ -703,6 +756,10 @@ export type PrayerRequest = Tables<"prayer_requests">;
 export type ContactMessage = Tables<"contact_messages">;
 export type HymnRow = Tables<"hymns">;
 export type LiveProjectionStateRow = Tables<"live_projection_state">;
+export type PushNotificationLog = Tables<"push_notification_logs">;
+export type PushNotificationLogWithAdmin = PushNotificationLog & {
+  admin_profiles: Pick<AdminProfile, "full_name"> | null;
+};
 
 export interface HymnStanza {
   number: number;

@@ -4,6 +4,7 @@ import { Download, PlusSquare, Share, Smartphone, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalDialog } from "@/components/ui/ModalDialog";
+import { isIosSafariBrowser, isStandaloneMode } from "@/lib/pwa/device";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -12,27 +13,6 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_STORAGE_KEY = "mzp_pwa_install_dismissed_at";
 const DISMISS_TTL_MS = 14 * 24 * 60 * 60 * 1000;
-
-function isStandaloneMode(): boolean {
-  if (typeof window === "undefined") return false;
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    nav.standalone === true
-  );
-}
-
-function isIosSafariBrowser(): boolean {
-  if (typeof window === "undefined") return false;
-  const ua = window.navigator.userAgent;
-  const isIos =
-    /iPhone|iPad|iPod/i.test(ua) ||
-    (window.navigator.platform === "MacIntel" &&
-      window.navigator.maxTouchPoints > 1);
-  if (!isIos) return false;
-  const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
-  return isSafari;
-}
 
 function wasRecentlyDismissed(): boolean {
   try {

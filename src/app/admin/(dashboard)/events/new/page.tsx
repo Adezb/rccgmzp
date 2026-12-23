@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { EventForm } from "@/components/admin/EventForm";
 import { requireActiveAdmin } from "@/lib/auth/admin";
+import { getOneSignalServerStatus } from "@/lib/push/onesignal";
 import { createEventAction } from "@/app/admin/(dashboard)/events/actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewEventPage() {
   await requireActiveAdmin();
+  const isPushConfigured = getOneSignalServerStatus().configured;
 
   return (
     <section aria-labelledby="new-event-heading" className="space-y-6">
@@ -32,7 +34,11 @@ export default async function NewEventPage() {
         </Link>
       </div>
 
-      <EventForm action={createEventAction} submitLabel="Save Event" />
+      <EventForm
+        action={createEventAction}
+        isPushConfigured={isPushConfigured}
+        submitLabel="Save Event"
+      />
     </section>
   );
 }

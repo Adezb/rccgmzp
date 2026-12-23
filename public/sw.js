@@ -61,7 +61,9 @@ function isExcludedPath(pathname) {
     pathname === "/api" ||
     pathname.startsWith("/api/") ||
     pathname === "/project" ||
-    pathname.startsWith("/project/")
+    pathname.startsWith("/project/") ||
+    pathname === "/push" ||
+    pathname.startsWith("/push/")
   );
 }
 

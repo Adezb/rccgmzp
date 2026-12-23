@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { EventForm } from "@/components/admin/EventForm";
 import { updateEventAction } from "@/app/admin/(dashboard)/events/actions";
 import { requireActiveAdmin } from "@/lib/auth/admin";
+import { getOneSignalServerStatus } from "@/lib/push/onesignal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -16,17 +17,25 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
   const { id } = await params;
 
   const supabase = await createSupabaseServerClient();
-  const { data: eventItem } = await supabase
-    .from("events")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle();
+  const [eventRes, lastLogRes] = await Promise.all([
+    supabase.from("events").select("*").eq("id", id).maybeSingle(),
+    supabase
+      .from("push_notification_logs")
+      .select("created_at")
+      .eq("source_type", "event")
+      .eq("source_id", id)
+      .eq("status", "sent")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
-  if (!eventItem) {
+  if (!eventRes.data) {
     notFound();
   }
 
-  const boundUpdate = updateEventAction.bind(null, eventItem.id);
+  const boundUpdate = updateEventAction.bind(null, eventRes.data.id);
+  const isPushConfigured = getOneSignalServerStatus().configured;
 
   return (
     <section aria-labelledby="edit-event-heading" className="space-y-6">
@@ -53,7 +62,9 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
 
       <EventForm
         action={boundUpdate}
-        initialEvent={eventItem}
+        initialEvent={eventRes.data}
+        isPushConfigured={isPushConfigured}
+        lastNotifiedAt={lastLogRes.data?.created_at ?? null}
         submitLabel="Update Event"
       />
     </section>
