@@ -222,7 +222,7 @@ html:has([data-projection-transparent="true"]) body {
 
 /* Admin Tiptap WYSIWYG Canvas Styles */
 .mzp-richtext-editor .ProseMirror {
-  min-height: 280px;
+  min-height: 100%;
   outline: none;
 }
 

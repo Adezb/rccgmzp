@@ -70,7 +70,7 @@ function ToolbarButton({
       aria-label={label}
       title={label}
       aria-pressed={pressed}
-      className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+      className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border px-2 text-xs font-bold transition-colors sm:min-h-9 sm:min-w-9 sm:px-1.5 ${
         pressed
           ? "border-[#0b1d3a] bg-[#0b1d3a] text-[#f3e4b2] shadow-2xs"
           : "border-[#0b1d3a]/15 bg-white text-[#0b1d3a] hover:bg-[#f2eee6]"
@@ -138,7 +138,7 @@ export function RichTextEditor({
         ...(describedBy ? { "aria-describedby": describedBy } : {}),
         ...(hasError ? { "aria-invalid": "true" } : {}),
         class:
-          "min-h-[280px] px-4 py-3 text-base leading-[1.75] text-[#0b1d3a] focus:outline-none",
+          "min-h-full px-4 py-3 text-base leading-[1.75] text-[#0b1d3a] focus:outline-none",
       },
     },
     onUpdate: ({ editor: instance }) => {
@@ -278,14 +278,16 @@ export function RichTextEditor({
 
   return (
     <div
-      className={`mzp-richtext-editor overflow-hidden rounded-xl border bg-white transition-colors ${
-        hasError ? "border-[#8b1e2d]" : "border-[#475569]"
+      className={`mzp-richtext-editor flex flex-col overflow-hidden rounded-xl border bg-white transition-colors ${
+        hasError
+          ? "border-[#8b1e2d] focus-within:border-[#8b1e2d] focus-within:ring-2 focus-within:ring-[#8b1e2d]/30"
+          : "border-[#475569] focus-within:border-[#0b1d3a] focus-within:ring-2 focus-within:ring-[#c59b27]/60"
       }`}
     >
       <div
         role="toolbar"
         aria-label="Rich-text formatting"
-        className="flex flex-wrap items-center gap-1.5 border-b border-[#0b1d3a]/15 bg-[#faf9f6] p-2"
+        className="z-10 flex shrink-0 flex-wrap items-center gap-1 border-b border-[#0b1d3a]/15 bg-[#faf9f6] px-2 py-1.5"
       >
         <ToolbarButton
           label="Paragraph"
@@ -320,7 +322,7 @@ export function RichTextEditor({
 
         <span
           aria-hidden="true"
-          className="mx-0.5 h-6 w-px bg-[#0b1d3a]/15"
+          className="mx-0.5 h-5 w-px bg-[#0b1d3a]/15"
         />
 
         <ToolbarButton
@@ -352,7 +354,7 @@ export function RichTextEditor({
 
         <span
           aria-hidden="true"
-          className="mx-0.5 h-6 w-px bg-[#0b1d3a]/15"
+          className="mx-0.5 h-5 w-px bg-[#0b1d3a]/15"
         />
 
         <ToolbarButton
@@ -384,7 +386,7 @@ export function RichTextEditor({
 
         <span
           aria-hidden="true"
-          className="mx-0.5 h-6 w-px bg-[#0b1d3a]/15"
+          className="mx-0.5 h-5 w-px bg-[#0b1d3a]/15"
         />
 
         <ToolbarButton
@@ -425,7 +427,7 @@ export function RichTextEditor({
 
         <span
           aria-hidden="true"
-          className="mx-0.5 h-6 w-px bg-[#0b1d3a]/15"
+          className="mx-0.5 h-5 w-px bg-[#0b1d3a]/15"
         />
 
         <ToolbarButton
@@ -449,7 +451,7 @@ export function RichTextEditor({
 
         <span
           aria-hidden="true"
-          className="mx-0.5 h-6 w-px bg-[#0b1d3a]/15"
+          className="mx-0.5 h-5 w-px bg-[#0b1d3a]/15"
         />
 
         <ToolbarButton
@@ -479,15 +481,17 @@ export function RichTextEditor({
         </ToolbarButton>
       </div>
 
-      {editor ? (
-        <EditorContent editor={editor} />
-      ) : (
-        <div className="min-h-[280px] px-4 py-3 text-sm text-[#64748b]">
-          Loading editor...
-        </div>
-      )}
+      <div className="h-[420px] min-h-[280px] max-h-[75vh] overflow-y-auto overscroll-contain resize-y bg-white">
+        {editor ? (
+          <EditorContent editor={editor} className="h-full" />
+        ) : (
+          <div className="min-h-full px-4 py-3 text-sm text-[#64748b]">
+            Loading editor...
+          </div>
+        )}
+      </div>
 
-      <div className="flex items-center justify-between border-t border-[#0b1d3a]/10 bg-[#faf9f6] px-4 py-2 text-xs text-[#475569]">
+      <div className="flex shrink-0 items-center justify-between border-t border-[#0b1d3a]/10 bg-[#faf9f6] px-4 py-2 text-xs text-[#475569]">
         <span>
           Minimum 20 characters required · Links restricted to https://, http://,
           or mailto:
