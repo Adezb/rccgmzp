@@ -352,15 +352,19 @@ export type Database = {
       };
       sermons: {
         Row: {
+          attribution: string | null;
           audio_mp3_url: string | null;
+          content_json: Json | null;
           cover_image_url: string | null;
           created_at: string;
           created_by: string | null;
           devotional_text: string;
           id: string;
           is_published: boolean;
+          memory_verse: string | null;
           preacher: string;
-          scripture_reference: string;
+          scripture_reference: string | null;
+          segment_id: string;
           sermon_date: string;
           slug: string;
           title: string;
@@ -368,15 +372,19 @@ export type Database = {
           youtube_url: string | null;
         };
         Insert: {
+          attribution?: string | null;
           audio_mp3_url?: string | null;
+          content_json?: Json | null;
           cover_image_url?: string | null;
           created_at?: string;
           created_by?: string | null;
           devotional_text: string;
           id?: string;
           is_published?: boolean;
+          memory_verse?: string | null;
           preacher: string;
-          scripture_reference: string;
+          scripture_reference?: string | null;
+          segment_id?: string;
           sermon_date: string;
           slug: string;
           title: string;
@@ -384,15 +392,19 @@ export type Database = {
           youtube_url?: string | null;
         };
         Update: {
+          attribution?: string | null;
           audio_mp3_url?: string | null;
+          content_json?: Json | null;
           cover_image_url?: string | null;
           created_at?: string;
           created_by?: string | null;
           devotional_text?: string;
           id?: string;
           is_published?: boolean;
+          memory_verse?: string | null;
           preacher?: string;
-          scripture_reference?: string;
+          scripture_reference?: string | null;
+          segment_id?: string;
           sermon_date?: string;
           slug?: string;
           title?: string;
@@ -407,7 +419,53 @@ export type Database = {
             referencedRelation: "admin_profiles";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "sermons_segment_id_fkey";
+            columns: ["segment_id"];
+            isOneToOne: false;
+            referencedRelation: "word_segments";
+            referencedColumns: ["id"];
+          },
         ];
+      };
+      word_segments: {
+        Row: {
+          created_at: string;
+          description: string | null;
+          id: string;
+          is_active: boolean;
+          is_system: boolean;
+          name: string;
+          short_label: string;
+          slug: string;
+          sort_order: number;
+          updated_at: string;
+        };
+        Insert: {
+          created_at?: string;
+          description?: string | null;
+          id?: string;
+          is_active?: boolean;
+          is_system?: boolean;
+          name: string;
+          short_label: string;
+          slug: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          description?: string | null;
+          id?: string;
+          is_active?: boolean;
+          is_system?: boolean;
+          name?: string;
+          short_label?: string;
+          slug?: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
       testimonies: {
         Row: {
@@ -490,6 +548,10 @@ export type Database = {
       };
       is_active_admin: { Args: never; Returns: boolean };
       is_super_admin: { Args: never; Returns: boolean };
+      reorder_word_segment: {
+        Args: { p_direction: string; p_segment_id: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;
@@ -625,6 +687,13 @@ export const Constants = {
 
 export type AdminProfile = Tables<"admin_profiles">;
 export type Sermon = Tables<"sermons">;
+export type WordSegment = Tables<"word_segments">;
+export type SermonWithSegment = Sermon & {
+  word_segments: Pick<
+    WordSegment,
+    "id" | "slug" | "name" | "short_label" | "is_active"
+  > | null;
+};
 export type EventItem = Tables<"events">;
 export type GalleryItem = Tables<"gallery_items">;
 export type Testimony = Tables<"testimonies">;

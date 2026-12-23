@@ -4,13 +4,16 @@ import {
   Calendar,
   Download,
   Headphones,
+  Quote,
   User,
   Video,
 } from "lucide-react";
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { OfflineAwareSermonCover } from "@/components/home/OfflineAwareSermonCover";
+import { RichTextRenderer } from "@/components/sermons/RichTextRenderer";
+import { WordReaderShell } from "@/components/sermons/WordReaderShell";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -21,6 +24,7 @@ import {
 import { buildPageMetadata } from "@/lib/metadata";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { toYouTubeNoCookieEmbedUrl } from "@/lib/validators/sermon";
+import type { SermonWithSegment } from "@/types/database";
 
 export const revalidate = 60;
 
@@ -43,23 +47,30 @@ export async function generateMetadata({
   const { slug } = await params;
   const supabase = createSupabasePublicClient();
   if (!supabase) {
-    return { title: "Sermon" };
+    return { title: "Word & Devotionals" };
   }
 
   const { data } = await supabase
     .from("sermons")
-    .select("title, preacher, scripture_reference, cover_image_url")
+    .select(
+      "title, preacher, scripture_reference, attribution, devotional_text, cover_image_url"
+    )
     .eq("slug", slug)
     .eq("is_published", true)
     .maybeSingle();
 
   if (!data) {
-    return { title: "Sermon Not Found" };
+    return { title: "Entry Not Found" };
   }
+
+  const refText = data.scripture_reference
+    ? ` (${data.scripture_reference})`
+    : "";
+  const authorText = data.attribution ?? data.preacher;
 
   return buildPageMetadata({
     title: data.title,
-    description: `${data.title} by ${data.preacher} (${data.scripture_reference}) — RCCG Mount Zion Parish.`,
+    description: `${data.title} — ${authorText}${refText}. ${data.devotional_text.slice(0, 110)}`,
     path: `/sermons/${slug}`,
     imageUrl: data.cover_image_url,
     imageAlt: `Cover artwork for ${data.title}`,
@@ -76,32 +87,38 @@ export default async function SermonDetailPage({
     notFound();
   }
 
-  const { data: sermon } = await supabase
+  const { data: rawSermon } = await supabase
     .from("sermons")
-    .select("*")
+    .select("*, word_segments (id, slug, name, short_label, is_active)")
     .eq("slug", slug)
     .eq("is_published", true)
     .maybeSingle();
 
-  if (!sermon) {
+  if (!rawSermon) {
     notFound();
   }
+
+  const sermon = rawSermon as SermonWithSegment;
+  const segmentName = sermon.word_segments?.name ?? "Sermons";
+  const segmentShortLabel = sermon.word_segments?.short_label ?? "Sermons";
+  const segmentHref = sermon.word_segments?.slug
+    ? `/sermons?segment=${encodeURIComponent(sermon.word_segments.slug)}`
+    : "/sermons";
 
   const embedUrl = toYouTubeNoCookieEmbedUrl(sermon.youtube_url);
   const mp3DownloadUrl = sermon.audio_mp3_url
     ? buildSermonMp3DownloadUrl(sermon.audio_mp3_url, sermon.slug)
     : null;
-  const paragraphs = sermon.devotional_text
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
 
   return (
     <article className="mx-auto max-w-4xl space-y-8 px-4 py-10 sm:px-6 sm:py-14">
       <nav aria-label="Breadcrumb">
         <ol className="flex flex-wrap items-center gap-2 text-sm text-[#475569]">
           <li>
-            <Link href="/" className="underline underline-offset-4 hover:text-[#0b1d3a]">
+            <Link
+              href="/"
+              className="underline underline-offset-4 hover:text-[#0b1d3a]"
+            >
               Home
             </Link>
           </li>
@@ -111,7 +128,16 @@ export default async function SermonDetailPage({
               href="/sermons"
               className="underline underline-offset-4 hover:text-[#0b1d3a]"
             >
-              Sermons
+              Word &amp; Devotionals
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <Link
+              href={segmentHref}
+              className="underline underline-offset-4 hover:text-[#0b1d3a]"
+            >
+              {segmentShortLabel}
             </Link>
           </li>
           <li aria-hidden="true">/</li>
@@ -123,11 +149,14 @@ export default async function SermonDetailPage({
 
       <header className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="gold" icon={<BookOpen className="size-3.5" />}>
-            {sermon.scripture_reference}
-          </Badge>
+          <Badge tone="navy">{segmentName}</Badge>
+          {sermon.scripture_reference ? (
+            <Badge tone="gold" icon={<BookOpen className="size-3.5" />}>
+              {sermon.scripture_reference}
+            </Badge>
+          ) : null}
           {embedUrl ? (
-            <Badge tone="navy" icon={<Video className="size-3.5" />}>
+            <Badge tone="neutral" icon={<Video className="size-3.5" />}>
               Video Included
             </Badge>
           ) : null}
@@ -156,26 +185,27 @@ export default async function SermonDetailPage({
               {formatSermonDate(sermon.sermon_date)}
             </time>
           </p>
+          {sermon.attribution ? (
+            <p className="font-medium text-[#9a7209]">{sermon.attribution}</p>
+          ) : null}
         </div>
       </header>
 
       <div className="relative aspect-video overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-white shadow-xs">
-        <Image
+        <OfflineAwareSermonCover
           src={sermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE}
           alt={`Cover artwork for ${sermon.title}`}
-          fill
-          sizes="(max-width: 896px) 100vw, 896px"
-          priority
-          fetchPriority="high"
           unoptimized={Boolean(sermon.cover_image_url)}
-          className="object-cover"
+          label={`${segmentName} · ${sermon.title}`}
+          priority
+          sizes="(max-width: 896px) 100vw, 896px"
         />
       </div>
 
       {embedUrl ? (
         <section aria-label="Video Sermon" className="space-y-3">
           <h2 className="font-display text-2xl font-bold text-[#0b1d3a]">
-            Watch Sermon
+            Watch Message
           </h2>
           <div className="overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-black shadow-xs">
             <iframe
@@ -226,32 +256,56 @@ export default async function SermonDetailPage({
         </Card>
       ) : null}
 
-      <section
-        id="sermon-devotional"
-        aria-labelledby="devotional-heading"
-        className="rounded-2xl border border-[#0b1d3a]/15 bg-white p-6 shadow-xs sm:p-10"
-      >
-        <h2
-          id="devotional-heading"
-          className="font-display text-2xl font-bold text-[#0b1d3a]"
+      {sermon.memory_verse ? (
+        <Card
+          tinted
+          data-testid="memory-verse-callout"
+          className="border-s-4 border-[#c59b27] bg-[#faf9f6] p-5 sm:p-6"
         >
-          Sermon Notes &amp; Devotional
-        </h2>
+          <div className="flex items-start gap-3">
+            <Quote
+              aria-hidden="true"
+              className="mt-1 size-5 shrink-0 text-[#9a7209]"
+            />
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold tracking-[0.14em] text-[#9a7209] uppercase">
+                Memory Verse
+                {sermon.scripture_reference
+                  ? ` · ${sermon.scripture_reference}`
+                  : ""}
+              </p>
+              <p className="font-display text-xl font-semibold italic leading-relaxed text-[#0b1d3a]">
+                &ldquo;{sermon.memory_verse}&rdquo;
+              </p>
+            </div>
+          </div>
+        </Card>
+      ) : null}
 
-        <div className="prose-devotional mt-5 space-y-4 text-base leading-relaxed text-[#0b1d3a]">
-          {paragraphs.map((paragraph, idx) => (
-            <p key={idx} className="whitespace-pre-line">
-              {paragraph}
-            </p>
-          ))}
-        </div>
-      </section>
+      <WordReaderShell
+        slug={sermon.slug}
+        title={sermon.title}
+        segmentName={segmentName}
+        sermonDate={sermon.sermon_date}
+        memoryVerse={sermon.memory_verse}
+        scriptureReference={sermon.scripture_reference}
+      >
+        <RichTextRenderer
+          contentJson={sermon.content_json}
+          fallbackPlainText={sermon.devotional_text}
+        />
+      </WordReaderShell>
 
-      <div className="pt-2">
-        <ButtonLink href="/sermons" variant="secondary">
+      <div className="flex flex-wrap gap-3 pt-2">
+        <ButtonLink href={segmentHref} variant="secondary">
           <ArrowLeft aria-hidden="true" className="size-4" />
-          <span>Back to All Sermons</span>
+          <span>Back to {segmentShortLabel}</span>
         </ButtonLink>
+        {sermon.word_segments?.slug ? (
+          <ButtonLink href="/sermons" variant="ghost">
+            View All Word &amp; Devotionals
+          </ButtonLink>
+        ) : null}
       </div>
     </article>
   );

@@ -92,7 +92,18 @@ export async function cleanupE2EData(
   const tagPattern = `%${E2E_PREFIX}%`;
   const slugPattern = `${E2E_SLUG_PREFIX}%`;
 
+  // Delete sermons before word_segments because sermons.segment_id uses ON DELETE RESTRICT
+  await adminClient
+    .from("sermons")
+    .delete()
+    .or(`title.like.${tagPattern},slug.like.${slugPattern}`);
+
   await Promise.all([
+    adminClient
+      .from("word_segments")
+      .delete()
+      .eq("is_system", false)
+      .or(`name.like.${tagPattern},slug.like.${slugPattern}`),
     adminClient
       .from("testimonies")
       .delete()
@@ -105,10 +116,6 @@ export async function cleanupE2EData(
       .from("contact_messages")
       .delete()
       .or(`subject.like.${tagPattern},sender_name.like.${tagPattern},message_body.like.${tagPattern}`),
-    adminClient
-      .from("sermons")
-      .delete()
-      .or(`title.like.${tagPattern},slug.like.${slugPattern}`),
     adminClient
       .from("events")
       .delete()

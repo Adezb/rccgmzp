@@ -233,7 +233,7 @@ test.describe("Sprint 1: PWA, Offline Hymnal, Bulk Import & OBS Live Projection"
     await page.waitForFunction(
       () =>
         Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller) &&
-        window.sessionStorage.getItem("mzp_sw_warmed_v2") === "1",
+        window.sessionStorage.getItem("mzp_sw_warmed_v3") === "1",
       null,
       { timeout: 30000 }
     );

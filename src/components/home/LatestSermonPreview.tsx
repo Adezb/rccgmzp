@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { DEFAULT_SERMON_COVER_IMAGE } from "@/lib/media/storage";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
-import type { Sermon } from "@/types/database";
+import type { SermonWithSegment } from "@/types/database";
 
 function formatSermonDate(dateString: string): string {
   const parsed = new Date(`${dateString}T00:00:00Z`);
@@ -20,20 +20,38 @@ function formatSermonDate(dateString: string): string {
 }
 
 export async function LatestSermonPreview() {
-  let latestSermon: Sermon | null = null;
+  let latestSermon: SermonWithSegment | null = null;
 
   const supabase = createSupabasePublicClient();
   if (supabase) {
-    const { data } = await supabase
+    const { data: sermonRow } = await supabase
       .from("sermons")
-      .select("*")
+      .select("*, word_segments!inner(id, slug, name, short_label, is_active)")
       .eq("is_published", true)
+      .eq("word_segments.slug", "sermons")
       .order("sermon_date", { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    latestSermon = data ?? null;
+    if (sermonRow) {
+      latestSermon = sermonRow as SermonWithSegment;
+    } else {
+      const { data: fallbackRow } = await supabase
+        .from("sermons")
+        .select(
+          "*, word_segments!inner(id, slug, name, short_label, is_active)"
+        )
+        .eq("is_published", true)
+        .eq("word_segments.is_active", true)
+        .order("sermon_date", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      latestSermon = (fallbackRow as SermonWithSegment | null) ?? null;
+    }
   }
+
+  const segmentLabel =
+    latestSermon?.word_segments?.short_label ?? "Devotional";
 
   return (
     <section
@@ -46,10 +64,18 @@ export async function LatestSermonPreview() {
         title="Latest Sermon & Devotional"
         subtitle="Grow in grace through scripture-anchored teaching, audio recordings, and written parish devotionals."
         action={
-          <ButtonLink href="/sermons" variant="secondary">
-            <span>All Sermons</span>
-            <ArrowRight aria-hidden="true" className="size-4" />
-          </ButtonLink>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ButtonLink
+              href="/sermons?segment=daily-devotionals"
+              variant="ghost"
+            >
+              <span>Daily Devotionals</span>
+            </ButtonLink>
+            <ButtonLink href="/sermons" variant="secondary">
+              <span>All Sermons</span>
+              <ArrowRight aria-hidden="true" className="size-4" />
+            </ButtonLink>
+          </div>
         }
       />
 
@@ -75,14 +101,16 @@ export async function LatestSermonPreview() {
                 <div className="flex flex-col justify-between p-6 sm:p-8 md:col-span-7">
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone="gold">
-                        {latestSermon.scripture_reference}
-                      </Badge>
+                      {latestSermon.scripture_reference ? (
+                        <Badge tone="gold">
+                          {latestSermon.scripture_reference}
+                        </Badge>
+                      ) : null}
                       <Badge
                         tone="neutral"
                         icon={<BookOpen className="size-3.5" />}
                       >
-                        Devotional
+                        {segmentLabel}
                       </Badge>
                       {latestSermon.youtube_url ? (
                         <Badge tone="navy" icon={<Video className="size-3.5" />}>
@@ -110,9 +138,15 @@ export async function LatestSermonPreview() {
                       </span>
                     </p>
 
-                    <p className="prose-devotional line-clamp-3 text-sm leading-relaxed text-[#475569]">
-                      {latestSermon.devotional_text}
-                    </p>
+                    {latestSermon.memory_verse ? (
+                      <p className="prose-devotional line-clamp-2 border-s-2 border-[#c59b27] ps-3 text-sm italic text-[#16325c]">
+                        &ldquo;{latestSermon.memory_verse}&rdquo;
+                      </p>
+                    ) : (
+                      <p className="prose-devotional line-clamp-3 text-sm leading-relaxed text-[#475569]">
+                        {latestSermon.devotional_text}
+                      </p>
+                    )}
                   </div>
 
                   <div className="mt-6">
@@ -148,16 +182,16 @@ export async function LatestSermonPreview() {
                       Sunday Messages &amp; Devotionals
                     </h3>
                     <p className="prose-devotional text-sm leading-relaxed text-[#475569]">
-                      Our sermon archive brings together written devotionals,
-                      YouTube service broadcasts, and downloadable MP3 messages.
-                      New sermons published by the parish editorial team will
-                      appear here automatically.
+                      Our Word &amp; Devotionals Hub brings together Sunday
+                      sermons, Wisdom Class &amp; PPP outlines, and daily Open
+                      Heavens reflections. New entries published by the parish
+                      editorial team will appear here automatically.
                     </p>
                   </div>
 
                   <div className="mt-6 flex flex-wrap gap-3">
                     <ButtonLink href="/sermons">
-                      Explore Sermon Archive
+                      Explore Word &amp; Devotionals
                     </ButtonLink>
                     <ButtonLink href="/prayer-request" variant="secondary">
                       Request Prayer

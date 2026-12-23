@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { updateSermonAction } from "@/app/admin/(dashboard)/sermons/actions";
 import { SermonForm } from "@/components/admin/SermonForm";
 import { requireActiveAdmin } from "@/lib/auth/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { updateSermonAction } from "@/app/admin/(dashboard)/sermons/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -16,17 +16,52 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
   const { id } = await params;
 
   const supabase = await createSupabaseServerClient();
-  const { data: sermon } = await supabase
-    .from("sermons")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle();
+  const [sermonRes, segmentsRes] = await Promise.all([
+    supabase.from("sermons").select("*").eq("id", id).maybeSingle(),
+    supabase
+      .from("word_segments")
+      .select("*")
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+  ]);
 
-  if (!sermon) {
+  if (sermonRes.error || segmentsRes.error) {
+    const errorMessage =
+      sermonRes.error?.message ||
+      segmentsRes.error?.message ||
+      "Unable to load entry details.";
+    return (
+      <section aria-labelledby="edit-sermon-heading" className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1
+            id="edit-sermon-heading"
+            className="font-display text-3xl font-bold text-[#0b1d3a]"
+          >
+            Edit Entry
+          </h1>
+          <Link
+            href="/admin/sermons"
+            className="text-sm font-semibold text-[#16325c] underline underline-offset-4"
+          >
+            Back to Sermons &amp; Devotionals
+          </Link>
+        </div>
+
+        <div
+          role="alert"
+          className="rounded-xl border border-[#8b1e2d]/30 bg-[#8b1e2d]/10 p-4 text-sm font-medium text-[#8b1e2d]"
+        >
+          Could not load entry for editing: {errorMessage}
+        </div>
+      </section>
+    );
+  }
+
+  if (!sermonRes.data) {
     notFound();
   }
 
-  const boundUpdate = updateSermonAction.bind(null, sermon.id);
+  const boundUpdate = updateSermonAction.bind(null, sermonRes.data.id);
 
   return (
     <section aria-labelledby="edit-sermon-heading" className="space-y-6">
@@ -36,10 +71,11 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
             id="edit-sermon-heading"
             className="font-display text-3xl font-bold text-[#0b1d3a]"
           >
-            Edit Sermon
+            Edit Entry
           </h1>
           <p className="mt-1 text-sm text-[#475569]">
-            Update devotional notes or optional video, cover, and MP3 media.
+            Update content segment, rich-text notes, devotional metadata, or
+            optional video, cover, and MP3 media.
           </p>
         </div>
 
@@ -47,14 +83,15 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
           href="/admin/sermons"
           className="text-sm font-semibold text-[#16325c] underline underline-offset-4"
         >
-          Back to Sermons
+          Back to Sermons &amp; Devotionals
         </Link>
       </div>
 
       <SermonForm
         action={boundUpdate}
-        initialSermon={sermon}
-        submitLabel="Update Sermon"
+        segments={segmentsRes.data ?? []}
+        initialSermon={sermonRes.data}
+        submitLabel="Update Entry"
       />
     </section>
   );

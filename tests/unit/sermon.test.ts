@@ -11,6 +11,19 @@ import {
   slugifyText,
   toYouTubeNoCookieEmbedUrl,
 } from "@/lib/validators/sermon";
+import {
+  normalizeAndValidateSegmentSlug,
+  wordSegmentBaseSchema,
+} from "@/lib/validators/word-segment";
+import {
+  buildWordWhatsAppShareUrl,
+  extractPlainTextFromRichText,
+  isSafeRichTextHref,
+  parseSerializedRichTextJson,
+  plainTextToRichTextDoc,
+  RICH_TEXT_MAX_BYTES,
+  validateAndNormalizeRichTextDoc,
+} from "@/lib/word/rich-text";
 
 describe("sermonFormSchema (ADR-0004 optional media)", () => {
   it("accepts a text-only devotional with empty optional media fields", () => {
@@ -114,5 +127,467 @@ describe("Media storage & MP3 validation helpers", () => {
       size: AUDIO_MAX_BYTES + 1,
     } as File;
     expect(validateAudioMp3File(oversized).ok).toBe(false);
+  });
+});
+
+describe("Sprint 2A: Rich-Text Tiptap v3 AST validation, sanitization & Word Hub helpers", () => {
+  it("validates and normalizes realistic Tiptap v3 editor.getJSON() documents including null defaults", () => {
+    const tiptapV3Doc = {
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2, textAlign: "center" },
+          content: [{ type: "text", text: "Walking in Victory" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { textAlign: null },
+          content: [
+            { type: "text", text: "Read ", marks: [{ type: "bold" }] },
+            {
+              type: "text",
+              text: "RCCG Mount Zion Parish",
+              marks: [
+                { type: "italic" },
+                { type: "underline" },
+                {
+                  type: "link",
+                  attrs: {
+                    href: "https://rccgmzp.com/sermons",
+                    target: "_blank",
+                    rel: "noopener noreferrer nofollow",
+                    class: null,
+                  },
+                },
+              ],
+            },
+            { type: "hardBreak" },
+            { type: "text", text: "Stay anchored in prayer." },
+          ],
+        },
+        {
+          type: "blockquote",
+          content: [
+            {
+              type: "paragraph",
+              attrs: { textAlign: "left" },
+              content: [{ type: "text", text: "Upon Mount Zion there shall be deliverance." }],
+            },
+          ],
+        },
+        {
+          type: "orderedList",
+          attrs: { start: 1, type: null },
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "First step of faith" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const res = validateAndNormalizeRichTextDoc(tiptapV3Doc);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.doc.content[0]).toEqual({
+        type: "heading",
+        attrs: { level: 2, textAlign: "center" },
+        content: [{ type: "text", text: "Walking in Victory" }],
+      });
+      const para = res.doc.content[1];
+      expect(para?.type).toBe("paragraph");
+      if (para && para.type === "paragraph") {
+        expect(para.attrs).toBeUndefined();
+        expect(para.content?.[1]).toEqual({
+          type: "text",
+          text: "RCCG Mount Zion Parish",
+          marks: [
+            { type: "italic" },
+            { type: "underline" },
+            {
+              type: "link",
+              attrs: {
+                href: "https://rccgmzp.com/sermons",
+                target: "_blank",
+                rel: "noopener noreferrer",
+              },
+            },
+          ],
+        });
+      }
+      expect(res.doc.content[3]).toEqual({
+        type: "orderedList",
+        content: [
+          {
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "First step of faith" }],
+              },
+            ],
+          },
+        ],
+      });
+
+      const plain = extractPlainTextFromRichText(res.doc);
+      expect(plain).toContain("Walking in Victory");
+      expect(plain).toContain("RCCG Mount Zion Parish\nStay anchored in prayer.");
+    }
+  });
+
+  it("blocks unsafe link protocols, disallowed nodes, deep nesting, and >200 KB payloads", () => {
+    expect(isSafeRichTextHref("https://rccgmzp.com")).toBe(true);
+    expect(isSafeRichTextHref("http://localhost:3000/sermons")).toBe(true);
+    expect(isSafeRichTextHref("mailto:prayer@rccgmzp.com")).toBe(true);
+
+    expect(isSafeRichTextHref("javascript:alert(1)")).toBe(false);
+    expect(isSafeRichTextHref("  JaVaScRiPt:alert(1)")).toBe(false);
+    expect(isSafeRichTextHref("data:text/html,<script>alert(1)</script>")).toBe(false);
+    expect(isSafeRichTextHref("vbscript:msgbox(1)")).toBe(false);
+    expect(isSafeRichTextHref("//evil.example.com")).toBe(false);
+
+    const xssDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Click",
+              marks: [
+                {
+                  type: "link",
+                  attrs: { href: "javascript:alert(document.cookie)" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(validateAndNormalizeRichTextDoc(xssDoc).ok).toBe(false);
+
+    const disallowedNodeDoc = {
+      type: "doc",
+      content: [{ type: "script", content: [{ type: "text", text: "bad" }] }],
+    };
+    expect(validateAndNormalizeRichTextDoc(disallowedNodeDoc).ok).toBe(false);
+
+    const h1Doc = {
+      type: "doc",
+      content: [{ type: "heading", attrs: { level: 1 } }],
+    };
+    expect(validateAndNormalizeRichTextDoc(h1Doc).ok).toBe(false);
+
+    // Nested bulletList/listItem depth: 3 levels (depth 8) passes, 4 levels (depth 9+) fails
+    const buildNestedList = (levels: number): Record<string, unknown> => {
+      let current: Record<string, unknown> = {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Leaf item" }],
+              },
+            ],
+          },
+        ],
+      };
+      for (let i = 1; i < levels; i += 1) {
+        current = {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Parent item" }],
+                },
+                current,
+              ],
+            },
+          ],
+        };
+      }
+      return current;
+    };
+
+    const allowedDepthRes = validateAndNormalizeRichTextDoc({
+      type: "doc",
+      content: [buildNestedList(3)],
+    });
+    expect(allowedDepthRes.ok).toBe(true);
+
+    const exceededDepthRes = validateAndNormalizeRichTextDoc({
+      type: "doc",
+      content: [buildNestedList(4)],
+    });
+    expect(exceededDepthRes.ok).toBe(false);
+    if (!exceededDepthRes.ok) {
+      expect(exceededDepthRes.error).toContain("nesting depth exceeds maximum");
+    }
+
+    // List items must begin with a paragraph, allowing H2/H3 headings & nested lists afterwards
+    const headingInListDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Point summary line." }],
+                },
+                {
+                  type: "heading",
+                  attrs: { level: 2, textAlign: "left" },
+                  content: [{ type: "text", text: "Point One Heading" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const headingInListRes = validateAndNormalizeRichTextDoc(headingInListDoc);
+    expect(headingInListRes.ok).toBe(true);
+    if (headingInListRes.ok) {
+      expect(extractPlainTextFromRichText(headingInListRes.doc)).toContain(
+        "Point summary line.\nPoint One Heading"
+      );
+    }
+
+    const headingFirstListRes = validateAndNormalizeRichTextDoc({
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "heading",
+                  attrs: { level: 2, textAlign: "left" },
+                  content: [{ type: "text", text: "Missing leading paragraph" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(headingFirstListRes.ok).toBe(false);
+
+    const h1InListDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "orderedList",
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Lead paragraph" }],
+                },
+                {
+                  type: "heading",
+                  attrs: { level: 1 },
+                  content: [{ type: "text", text: "Disallowed H1" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(validateAndNormalizeRichTextDoc(h1InListDoc).ok).toBe(false);
+
+    // Single-level and nested blockquotes match StarterKit schema while respecting max depth
+    const nestedBlockquoteRes = validateAndNormalizeRichTextDoc({
+      type: "doc",
+      content: [
+        {
+          type: "blockquote",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Outer quote." }],
+            },
+            {
+              type: "blockquote",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Inner quote." }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(nestedBlockquoteRes.ok).toBe(true);
+    if (nestedBlockquoteRes.ok) {
+      expect(extractPlainTextFromRichText(nestedBlockquoteRes.doc)).toContain(
+        "Outer quote.\n\nInner quote."
+      );
+    }
+
+    let deepBlockquote: Record<string, unknown> = {
+      type: "blockquote",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Too deep" }] }],
+    };
+    for (let i = 0; i < 8; i += 1) {
+      deepBlockquote = { type: "blockquote", content: [deepBlockquote] };
+    }
+    const tooDeepBlockquoteRes = validateAndNormalizeRichTextDoc({
+      type: "doc",
+      content: [deepBlockquote],
+    });
+    expect(tooDeepBlockquoteRes.ok).toBe(false);
+
+    // Oversized > 200 KB rejected for both JSON strings and object-valued inputs
+    const oversizedDocObj = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "a".repeat(RICH_TEXT_MAX_BYTES + 100) }],
+        },
+      ],
+    };
+    const oversizedJson = JSON.stringify(oversizedDocObj);
+    expect(parseSerializedRichTextJson(oversizedJson).ok).toBe(false);
+
+    const oversizedObjectForm = sermonFormSchema.safeParse({
+      title: "Oversized Rich Object",
+      preacher: "Pastor",
+      sermon_date: "2026-12-22",
+      devotional_text: "",
+      content_json: oversizedDocObj,
+    });
+    expect(oversizedObjectForm.success).toBe(false);
+    if (!oversizedObjectForm.success) {
+      expect(
+        oversizedObjectForm.error.flatten().fieldErrors.content_json?.[0]
+      ).toContain("200 KB");
+    }
+  });
+
+  it("round-trips legacy plain text to rich-text doc and formats WhatsApp share links", () => {
+    const legacy = "First line\nSecond line\n\nSecond paragraph here.";
+    const doc = plainTextToRichTextDoc(legacy);
+    expect(doc.content).toHaveLength(2);
+    expect(extractPlainTextFromRichText(doc)).toBe(legacy);
+
+    const waUrl = buildWordWhatsAppShareUrl({
+      segmentName: "Daily Devotionals",
+      title: "Grace Abounds",
+      slug: "grace-abounds",
+      memoryVerse: "My grace is sufficient for thee.",
+      scriptureReference: "2 Corinthians 12:9",
+      siteUrl: "https://rccgmzp.com",
+    });
+    const decoded = decodeURIComponent(waUrl);
+    expect(decoded).toContain("*Daily Devotionals* — Grace Abounds");
+    expect(decoded).toContain("Scripture: 2 Corinthians 12:9");
+    expect(decoded).toContain('Memory Verse: "My grace is sufficient for thee."');
+    expect(decoded).toContain("https://rccgmzp.com/sermons/grace-abounds");
+  });
+
+  it("accepts devotional fields with nullable scripture_reference and enforces >= 20 plain-text chars inside content_json", () => {
+    const validDevotional = sermonFormSchema.safeParse({
+      segment_id: "936c4fba-95f7-46c2-88fa-bcbfdb9d561b",
+      title: "Open Heavens — Steadfast Love",
+      preacher: "Pastor E.A. Adeboye",
+      scripture_reference: "",
+      memory_verse: "His mercies are new every morning.",
+      attribution: "Open Heavens by Pastor E.A. Adeboye",
+      sermon_date: "2026-12-22",
+      devotional_text: "",
+      content_json: JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "The steadfast love of the Lord never ceases; His mercies never come to an end.",
+              },
+            ],
+          },
+        ],
+      }),
+      youtube_url: "",
+      cover_image_url: "",
+      audio_mp3_url: "",
+      is_published: true,
+    });
+    expect(validDevotional.success).toBe(true);
+    if (validDevotional.success) {
+      expect(validDevotional.data.scripture_reference).toBeNull();
+      expect(validDevotional.data.memory_verse).toBe(
+        "His mercies are new every morning."
+      );
+      expect(validDevotional.data.devotional_text).toContain(
+        "steadfast love of the Lord"
+      );
+    }
+
+    const shortRichText = sermonFormSchema.safeParse({
+      title: "Short Entry",
+      preacher: "Pastor",
+      sermon_date: "2026-12-22",
+      devotional_text: "",
+      content_json: JSON.stringify({
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: "Too short" }] }],
+      }),
+    });
+    expect(shortRichText.success).toBe(false);
+    if (!shortRichText.success) {
+      expect(shortRichText.error.flatten().fieldErrors.content_json?.[0]).toContain(
+        "20 characters"
+      );
+    }
+  });
+
+  it("validates wordSegmentBaseSchema and slug normalization", () => {
+    const parsed = wordSegmentBaseSchema.safeParse({
+      name: "Sunday School Lessons",
+      slug: "",
+      short_label: "Sunday School",
+      description: "Weekly Sunday school manuals",
+      sort_order: "4",
+      is_active: true,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      const slugCheck = normalizeAndValidateSegmentSlug(
+        parsed.data.name,
+        parsed.data.slug
+      );
+      expect(slugCheck).toEqual({ ok: true, slug: "sunday-school-lessons" });
+    }
   });
 });

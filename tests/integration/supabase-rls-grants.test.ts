@@ -3,6 +3,7 @@ import {
   cleanupE2EData,
   createTestSupabaseClients,
   E2E_PREFIX,
+  E2E_SLUG_PREFIX,
 } from "../helpers/load-env";
 
 describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pealdguwxukufodoupbp)", () => {
@@ -451,6 +452,296 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
           })
           .eq("id", 1);
       }
+    }
+  });
+
+  it("enforces word_segments RLS, system segment immutability, ON DELETE RESTRICT, and rich sermons content_json", async () => {
+    const runId = Date.now().toString(36);
+    const activeSlug = `${E2E_SLUG_PREFIX}seg-active-${runId}`;
+    const hiddenSlug = `${E2E_SLUG_PREFIX}seg-hidden-${runId}`;
+    const sermonSlug = `${E2E_SLUG_PREFIX}rich-sermon-${runId}`;
+
+    const { data: createdSegments, error: segInsertErr } = await adminClient
+      .from("word_segments")
+      .insert([
+        {
+          slug: activeSlug,
+          name: `${E2E_PREFIX} Active Custom Segment`,
+          short_label: "Custom Active",
+          sort_order: 20,
+          is_active: true,
+          is_system: false,
+        },
+        {
+          slug: hiddenSlug,
+          name: `${E2E_PREFIX} Hidden Custom Segment`,
+          short_label: "Custom Hidden",
+          sort_order: 21,
+          is_active: false,
+          is_system: false,
+        },
+      ])
+      .select("id, slug");
+
+    expect(segInsertErr).toBeNull();
+    expect(createdSegments).toHaveLength(2);
+
+    const activeSegId = createdSegments?.find((s) => s.slug === activeSlug)?.id;
+    const hiddenSegId = createdSegments?.find((s) => s.slug === hiddenSlug)?.id;
+    expect(activeSegId).toBeTruthy();
+    expect(hiddenSegId).toBeTruthy();
+
+    let sysSlugEditSucceeded = false;
+    let coreSermonsHideSucceeded = false;
+    let toggleSystemFlagSucceeded = false;
+    let origDailyDevotional: { id: string; slug: string; name: string } | null =
+      null;
+    let origCoreSermons: { id: string; is_active: boolean } | null = null;
+    let nonE2eOrderSnapshot: Array<{ id: string; sort_order: number }> = [];
+
+    try {
+      // Anon can read active segments, cannot read inactive segments, and cannot mutate word_segments
+      const [anonActiveRead, anonHiddenRead, anonInsertSeg, anonUpdateSeg, anonDeleteSeg] =
+        await Promise.all([
+          anonClient
+            .from("word_segments")
+            .select("id, slug")
+            .eq("slug", activeSlug)
+            .maybeSingle(),
+          anonClient
+            .from("word_segments")
+            .select("id, slug")
+            .eq("slug", hiddenSlug)
+            .maybeSingle(),
+          anonClient.from("word_segments").insert({
+            slug: `${E2E_SLUG_PREFIX}blocked-${runId}`,
+            name: `${E2E_PREFIX} Blocked`,
+            short_label: "Blocked",
+          }),
+          anonClient
+            .from("word_segments")
+            .update({ name: "Hacked" })
+            .eq("slug", "sermons"),
+          anonClient
+            .from("word_segments")
+            .delete()
+            .eq("id", activeSegId!),
+        ]);
+
+      expect(anonActiveRead.error).toBeNull();
+      expect(anonActiveRead.data?.slug).toBe(activeSlug);
+      expect(anonHiddenRead.error).toBeNull();
+      expect(anonHiddenRead.data).toBeNull();
+      expect(anonInsertSeg.error?.code).toBe("42501");
+      expect(anonUpdateSeg.error?.code).toBe("42501");
+      expect(anonDeleteSeg.error?.code).toBe("42501");
+
+      // Capture originals before running trigger protection probes so any unexpected write can be restored
+      const [dailyOrigRes, sermonsOrigRes] = await Promise.all([
+        adminClient
+          .from("word_segments")
+          .select("id, slug, name")
+          .eq("slug", "daily-devotionals")
+          .single(),
+        adminClient
+          .from("word_segments")
+          .select("id, is_active")
+          .eq("slug", "sermons")
+          .single(),
+      ]);
+      expect(dailyOrigRes.error).toBeNull();
+      expect(sermonsOrigRes.error).toBeNull();
+      origDailyDevotional = dailyOrigRes.data;
+      origCoreSermons = sermonsOrigRes.data;
+
+      // BEFORE UPDATE trigger blocks modifying system segment slug or deactivating core 'sermons'
+      const [sysSlugEdit, coreSermonsHide, toggleSystemFlag] = await Promise.all([
+        adminClient
+          .from("word_segments")
+          .update({ slug: "renamed-system" })
+          .eq("id", origDailyDevotional!.id),
+        adminClient
+          .from("word_segments")
+          .update({ is_active: false })
+          .eq("id", origCoreSermons!.id),
+        adminClient
+          .from("word_segments")
+          .update({ is_system: true })
+          .eq("id", activeSegId!),
+      ]);
+
+      sysSlugEditSucceeded = !sysSlugEdit.error;
+      coreSermonsHideSucceeded = !coreSermonsHide.error;
+      toggleSystemFlagSucceeded = !toggleSystemFlag.error;
+
+      expect(sysSlugEdit.error?.code).toBe("42501");
+      expect(coreSermonsHide.error?.code).toBe("42501");
+      expect(toggleSystemFlag.error?.code).toBe("42501");
+
+      // Insert rich-content sermon with nullable scripture_reference under activeSegId
+      const { data: insertedSermon, error: sermonInsertErr } = await adminClient
+        .from("sermons")
+        .insert({
+          segment_id: activeSegId!,
+          title: `${E2E_PREFIX} Rich Content Test ${runId}`,
+          slug: sermonSlug,
+          preacher: "Pastor",
+          scripture_reference: null,
+          memory_verse: "The LORD is my shepherd.",
+          attribution: "Open Heavens Test",
+          sermon_date: "2026-12-22",
+          devotional_text:
+            "Walking daily in grace and obedience to the Word of God.",
+          content_json: {
+            type: "doc",
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  {
+                    type: "text",
+                    text: "Walking daily in grace and obedience to the Word of God.",
+                  },
+                ],
+              },
+            ],
+          },
+          is_published: true,
+        })
+        .select("id, scripture_reference, content_json")
+        .single();
+
+      expect(sermonInsertErr).toBeNull();
+      expect(insertedSermon?.scripture_reference).toBeNull();
+      expect(insertedSermon?.content_json).toBeTruthy();
+
+      // Reject non-object content_json via CHECK constraint
+      const badJsonInsert = await adminClient.from("sermons").insert({
+        segment_id: activeSegId!,
+        title: `${E2E_PREFIX} Bad JSON ${runId}`,
+        slug: `${E2E_SLUG_PREFIX}bad-json-${runId}`,
+        preacher: "Pastor",
+        sermon_date: "2026-12-22",
+        devotional_text: "Invalid non-object content_json array check.",
+        content_json: ["not", "an", "object"] as unknown as Record<
+          string,
+          never
+        >,
+      });
+      expect(badJsonInsert.error?.code).toBe("23514");
+
+      // ON DELETE RESTRICT (23503) blocks deleting segment with assigned sermon
+      const restrictedDelete = await adminClient
+        .from("word_segments")
+        .delete()
+        .eq("id", activeSegId!);
+      expect(restrictedDelete.error?.code).toBe("23503");
+
+      // Atomic reorder_word_segment RPC: anon blocked (42501), NULL/invalid direction blocked (22023), nonexistent ID fails atomically (P0002), admin swap commits cleanly
+      const [anonReorder, nullDirReorder, invalidDirReorder, missingReorder] =
+        await Promise.all([
+          anonClient.rpc("reorder_word_segment", {
+            p_segment_id: hiddenSegId!,
+            p_direction: "up",
+          }),
+          adminClient.rpc("reorder_word_segment", {
+            p_segment_id: hiddenSegId!,
+            p_direction: null as unknown as string,
+          }),
+          adminClient.rpc("reorder_word_segment", {
+            p_segment_id: hiddenSegId!,
+            p_direction: "sideways",
+          }),
+          adminClient.rpc("reorder_word_segment", {
+            p_segment_id: "00000000-0000-0000-0000-000000000000",
+            p_direction: "up",
+          }),
+        ]);
+      expect(anonReorder.error?.code).toBe("42501");
+      expect(nullDirReorder.error?.code).toBe("22023");
+      expect(invalidDirReorder.error?.code).toBe("22023");
+      expect(missingReorder.error?.code).toBe("P0002");
+
+      const { data: unchangedRows } = await adminClient
+        .from("word_segments")
+        .select("id, sort_order")
+        .in("id", [activeSegId!, hiddenSegId!]);
+      expect(unchangedRows?.find((r) => r.id === activeSegId)?.sort_order).toBe(20);
+      expect(unchangedRows?.find((r) => r.id === hiddenSegId)?.sort_order).toBe(21);
+
+      const { data: beforeOrdered, error: beforeOrderedErr } = await adminClient
+        .from("word_segments")
+        .select("id, sort_order")
+        .order("sort_order", { ascending: true })
+        .order("name", { ascending: true })
+        .order("id", { ascending: true });
+      expect(beforeOrderedErr).toBeNull();
+      const beforeRows = beforeOrdered ?? [];
+      nonE2eOrderSnapshot = beforeRows
+        .filter((row) => row.id !== activeSegId && row.id !== hiddenSegId)
+        .map((row) => ({ id: row.id, sort_order: row.sort_order }));
+
+      const beforeIds = beforeRows.map((row) => row.id);
+      const hiddenIdxBefore = beforeIds.indexOf(hiddenSegId!);
+      expect(hiddenIdxBefore).toBeGreaterThan(0);
+
+      const expectedIdsAfter = [...beforeIds];
+      const predecessorId = expectedIdsAfter[hiddenIdxBefore - 1]!;
+      expectedIdsAfter[hiddenIdxBefore - 1] = hiddenSegId!;
+      expectedIdsAfter[hiddenIdxBefore] = predecessorId;
+
+      const adminReorder = await adminClient.rpc("reorder_word_segment", {
+        p_segment_id: hiddenSegId!,
+        p_direction: "up",
+      });
+      expect(adminReorder.error).toBeNull();
+
+      const { data: afterOrdered, error: afterOrderedErr } = await adminClient
+        .from("word_segments")
+        .select("id")
+        .order("sort_order", { ascending: true })
+        .order("name", { ascending: true })
+        .order("id", { ascending: true });
+      expect(afterOrderedErr).toBeNull();
+      const afterIds = (afterOrdered ?? []).map((row) => row.id);
+      expect(afterIds).toEqual(expectedIdsAfter);
+
+      // Deleting the sermon unblocks deleting the non-system segment
+      await adminClient.from("sermons").delete().eq("id", insertedSermon!.id);
+      const cleanDelete = await adminClient
+        .from("word_segments")
+        .delete()
+        .eq("id", activeSegId!);
+      expect(cleanDelete.error).toBeNull();
+    } finally {
+      if (sysSlugEditSucceeded && origDailyDevotional) {
+        await adminClient
+          .from("word_segments")
+          .update({
+            slug: origDailyDevotional.slug,
+            name: origDailyDevotional.name,
+          })
+          .eq("id", origDailyDevotional.id);
+      }
+      if (coreSermonsHideSucceeded && origCoreSermons) {
+        await adminClient
+          .from("word_segments")
+          .update({ is_active: origCoreSermons.is_active })
+          .eq("id", origCoreSermons.id);
+      }
+      if (toggleSystemFlagSucceeded && activeSegId) {
+        await adminClient
+          .from("word_segments")
+          .update({ is_system: false })
+          .eq("id", activeSegId);
+      }
+      for (const snap of nonE2eOrderSnapshot) {
+        await adminClient
+          .from("word_segments")
+          .update({ sort_order: snap.sort_order })
+          .eq("id", snap.id);
+      }
+      await cleanupE2EData(adminClient);
     }
   });
 });

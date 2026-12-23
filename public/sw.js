@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const STATIC_CACHE = `mzp-static-${CACHE_VERSION}`;
 const IMAGES_CACHE = `mzp-images-${CACHE_VERSION}`;
 const PAGES_CACHE = `mzp-pages-${CACHE_VERSION}`;
@@ -13,6 +13,19 @@ const ALLOWED_CACHES = new Set([
 
 const MAX_IMAGES_ENTRIES = 25;
 const MAX_RSC_ENTRIES = 40;
+const MAX_PAGES_ENTRIES = 35;
+
+const PROTECTED_PAGE_KEYS = new Set([
+  "/offline",
+  "/hymns",
+  "/",
+  "/about",
+  "/departments",
+  "/give",
+  "/contact",
+  "/prayer-request",
+  "/sermons",
+]);
 
 const PRECACHE_PAGES = ["/offline", "/hymns"];
 const PRECACHE_STATIC = [
@@ -74,8 +87,47 @@ function isRscRequest(request, url) {
 
 function isCacheablePublicRoute(pathname) {
   return (
-    CACHEABLE_PUBLIC_ROUTES.has(pathname) || pathname.startsWith("/hymns/")
+    CACHEABLE_PUBLIC_ROUTES.has(pathname) ||
+    pathname.startsWith("/hymns/") ||
+    pathname.startsWith("/sermons/")
   );
+}
+
+function buildCanonicalPageKey(url) {
+  if (
+    url.pathname === "/sermons" &&
+    url.searchParams.has("segment") &&
+    !url.searchParams.has("q") &&
+    !url.searchParams.has("page")
+  ) {
+    const seg = url.searchParams.get("segment") || "";
+    if (seg.length > 0) {
+      return `/sermons?segment=${encodeURIComponent(seg)}`;
+    }
+  }
+  return url.pathname;
+}
+
+async function prunePagesCache(cache, maxEntries) {
+  const keys = await cache.keys();
+  const evictable = keys.filter((req) => {
+    try {
+      const reqUrl = new URL(req.url);
+      const keyPath = `${reqUrl.pathname}${reqUrl.search}`;
+      return !PROTECTED_PAGE_KEYS.has(keyPath);
+    } catch {
+      return true;
+    }
+  });
+
+  let total = keys.length;
+  while (total > maxEntries && evictable.length > 0) {
+    const oldest = evictable.shift();
+    if (oldest) {
+      await cache.delete(oldest);
+      total -= 1;
+    }
+  }
 }
 
 function buildCanonicalRscKey(url) {
@@ -291,6 +343,35 @@ self.addEventListener("message", (event) => {
     return;
   }
 
+  if (payload.type === "WARM_PAGE") {
+    const replyPort = event.ports && event.ports[0] ? event.ports[0] : null;
+    const sourceClient = event.source;
+    const rawPath = typeof payload.path === "string" ? payload.path : "";
+    event.waitUntil(
+      (async () => {
+        let ok = false;
+        try {
+          if (rawPath.startsWith("/")) {
+            const targetUrl = new URL(rawPath, self.location.origin);
+            if (targetUrl.origin === self.location.origin) {
+              ok = await warmHtmlDocumentInPagesCache(targetUrl, {
+                skipIfCached: true,
+              });
+            }
+          }
+        } finally {
+          const message = { type: "WARM_PAGE_DONE", ok, path: rawPath };
+          if (replyPort) {
+            replyPort.postMessage(message);
+          } else if (sourceClient && "postMessage" in sourceClient) {
+            sourceClient.postMessage(message);
+          }
+        }
+      })()
+    );
+    return;
+  }
+
   if (payload.type === "WARM_CORE_ASSETS") {
     const replyPort = event.ports && event.ports[0] ? event.ports[0] : null;
     const sourceClient = event.source;
@@ -396,7 +477,102 @@ async function handleImageOptimizer(event, request, url) {
   }
 }
 
-async function handleRscFetch(request, url) {
+const inFlightPageWarms = new Map();
+
+async function warmHtmlDocumentInPagesCache(url, options = {}) {
+  const isSermonDetail =
+    url.pathname.startsWith("/sermons/") &&
+    url.pathname.length > "/sermons/".length;
+  const isSermonSegment =
+    url.pathname === "/sermons" &&
+    url.searchParams.has("segment") &&
+    !url.searchParams.has("q") &&
+    !url.searchParams.has("page");
+
+  if (!isSermonDetail && !isSermonSegment) {
+    return false;
+  }
+
+  const canonicalKey = buildCanonicalPageKey(url);
+  const existingPromise = inFlightPageWarms.get(canonicalKey);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const warmPromise = (async () => {
+    try {
+      const [pagesCache, staticCache] = await Promise.all([
+        caches.open(PAGES_CACHE),
+        caches.open(STATIC_CACHE),
+      ]);
+
+      if (options.skipIfCached) {
+        const existing = await pagesCache.match(canonicalKey);
+        if (existing) {
+          const existingHtml = await existing.clone().text();
+          const assetUrls = extractNextStaticAssetUrls(existingHtml);
+          if (assetUrls.length === 0) {
+            return true;
+          }
+          const { failedCount } = await cacheStaticAssets(
+            staticCache,
+            assetUrls
+          );
+          return failedCount === 0;
+        }
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      let htmlText = null;
+      try {
+        const response = await fetch(
+          new Request(canonicalKey, {
+            headers: { Accept: "text/html" },
+          }),
+          { signal: controller.signal }
+        );
+        const contentType = (
+          response.headers.get("content-type") || ""
+        ).toLowerCase();
+        if (
+          response &&
+          response.ok &&
+          response.type === "basic" &&
+          contentType.includes("text/html")
+        ) {
+          htmlText = await response.clone().text();
+          await pagesCache.put(canonicalKey, response);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (htmlText !== null) {
+        await prunePagesCache(pagesCache, MAX_PAGES_ENTRIES);
+        const assetUrls = extractNextStaticAssetUrls(htmlText);
+        if (assetUrls.length > 0) {
+          const { failedCount } = await cacheStaticAssets(
+            staticCache,
+            assetUrls
+          );
+          return failedCount === 0;
+        }
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      inFlightPageWarms.delete(canonicalKey);
+    }
+  })();
+
+  inFlightPageWarms.set(canonicalKey, warmPromise);
+  return warmPromise;
+}
+
+async function handleRscFetch(event, request, url) {
   const rscCache = await caches.open(RSC_CACHE);
   const canonicalKey = buildCanonicalRscKey(url);
   const isPrefetch = request.headers.get("Next-Router-Prefetch") === "1";
@@ -417,6 +593,7 @@ async function handleRscFetch(request, url) {
     ) {
       await rscCache.put(canonicalKey, response.clone());
       await pruneCache(rscCache, MAX_RSC_ENTRIES);
+      event.waitUntil(warmHtmlDocumentInPagesCache(url));
     }
     return response;
   } catch {
@@ -433,6 +610,9 @@ async function handleRscFetch(request, url) {
 
 async function handleNavigation(request, url) {
   const pagesCache = await caches.open(PAGES_CACHE);
+  const canonicalKey = buildCanonicalPageKey(url);
+  const isSearchOrPaginated =
+    url.searchParams.has("q") || url.searchParams.has("page");
 
   try {
     const response = await fetchWithTimeout(request, 3500);
@@ -440,18 +620,22 @@ async function handleNavigation(request, url) {
       response.headers.get("content-type") || ""
     ).toLowerCase();
     if (
+      !isSearchOrPaginated &&
       response &&
       response.ok &&
       response.type === "basic" &&
       contentType.includes("text/html") &&
       isCacheablePublicRoute(url.pathname)
     ) {
-      await pagesCache.put(url.pathname, response.clone());
+      await pagesCache.put(canonicalKey, response.clone());
+      await prunePagesCache(pagesCache, MAX_PAGES_ENTRIES);
     }
     return response;
   } catch {
     const exactMatch =
-      (await pagesCache.match(url.pathname)) || (await pagesCache.match(request));
+      (await pagesCache.match(canonicalKey)) ||
+      (await pagesCache.match(url.pathname)) ||
+      (await pagesCache.match(request));
     if (exactMatch) {
       return exactMatch;
     }
@@ -506,7 +690,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (isRscRequest(request, url)) {
-    event.respondWith(handleRscFetch(request, url));
+    event.respondWith(handleRscFetch(event, request, url));
     return;
   }
 

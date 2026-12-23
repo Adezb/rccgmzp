@@ -5,12 +5,12 @@
 ### Public Routes
 | Route | Rendering | Data Source / Actions |
 | :--- | :--- | :--- |
-| `/` | Server Component | Latest published sermon (`sermons`), hero carousel, service schedule, map |
+| `/` | Server Component | Latest published sermon (`sermons` segment priority + fallback), hero carousel, service schedule, map |
 | `/about` | Server Component | Parish profile, Vision/Mission, H.I.G.H.E.R. values, published `gallery_items` + modal `<dialog>` Lightbox |
 | `/departments` | Static/RSC | All 11 locked-in departments + 3-Step Joining Guide |
 | `/give` | Static/RSC | Official Ecobank & Jubilee-Life Mortgage Bank Plc accounts + 1-click `CopyButton` |
-| `/sermons` | Dynamic RSC | Searchable/paginated published `sermons` (`<search>` GET params) |
-| `/sermons/[slug]` | Dynamic RSC | Single sermon view, optional YouTube iframe, optional `<audio preload="none">` + **Download MP3** (`?download=<slug>.mp3`) |
+| `/sermons` | Dynamic RSC | Word & Devotionals Hub: active `word_segments` filter tabs (`?segment=`), Daily Devotional spotlight, search (`<search>` GET params), pagination, offline recent readings |
+| `/sermons/[slug]` | Dynamic RSC | Single entry view with safe Server AST rich-text renderer, `A-/A+` reader controls, 1-tap WhatsApp share, Memory Verse callout, optional YouTube iframe, optional `<audio preload="none">` + **Download MP3** (`?download=<slug>.mp3`) |
 | `/hymns` | Dynamic RSC + IndexedDB | Bilingual EN/YO offline-first hymnal search, NFD matching, local bookmarks, "Now Singing" banner |
 | `/hymns/[number]` | Dynamic RSC + IndexedDB | Distraction-free hymn reader (`EN/YO` toggle, `A-/A+` font scaler, WhatsApp share, offline fallback) |
 | `/offline` | Static/RSC | PWA offline fallback screen linking to cached `/hymns` & `/give` |
@@ -25,7 +25,7 @@
 | :--- | :--- | :--- |
 | `/admin/login` | Public (unauth) | Supabase SSR password sign-in |
 | `/admin` | `super_admin` / `editor` | Dashboard summary counts |
-| `/admin/sermons` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Sermons CRUD + optional cover/MP3 uploads |
+| `/admin/sermons` (`/new`, `/[id]/edit`, `/segments`) | `super_admin` / `editor` | Word & Devotionals CRUD with Tiptap v3 rich-text editor, segment filtering, optional cover/MP3 uploads, and `/admin/sermons/segments` manager (`createWordSegmentAction`, `updateWordSegmentAction`, `reorderWordSegmentAction`, `toggleWordSegmentActiveAction`, `deleteWordSegmentAction`) |
 | `/admin/hymns` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Bilingual Hymns CRUD + 3-mode Bulk JSON Importer (`english_only`, `yoruba_only`, `full_bilingual`) |
 | `/admin/presenter` | `super_admin` / `editor` | Media Desk OBS Live Presenter console (Sunday Queue, Hymn Slides with Clear Hymn, Service Slides deck, Video News remote player, Cleanup Banner, hotkeys) |
 | `/admin/events` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Events CRUD (including `theme`) + flyer upload |
@@ -104,6 +104,7 @@ export type ActionResult<T = void> =
 
 ### 3.3 Admin CRUD Server Actions (`src/app/admin/(dashboard)/*/actions.ts`)
 - Every admin action calls `requireActiveAdmin()` first, validates input with Zod, executes parameterized Supabase mutations under the authenticated SSR client, and calls `revalidatePath(...)` for affected public/admin routes.
-- **Sermons (`sermonSchema`):** Requires `title`, `preacher`, `scripture_reference`, `sermon_date`, `devotional_text`. `youtube_url`, `cover_image_url`, and `audio_mp3_url` are `.nullable().optional()`.
+- **Sermons & Devotionals (`sermonFormSchema` + `richTextDocSchema`):** Requires `title`, `preacher`, `sermon_date`, and `>= 20` plain-text characters (from validated `content_json` Tiptap AST or `devotional_text`). `segment_id` defaults to the seeded `sermons` segment if omitted. `scripture_reference`, `memory_verse`, `attribution`, `youtube_url`, `cover_image_url`, and `audio_mp3_url` are `.nullable().optional()`. Rich-text links strictly permit `https:`, `http:`, and `mailto:` protocols and enforce a 200 KB payload budget, depth `<= 8`, and node count `<= 2000`.
+- **Word Segments (`wordSegmentBaseSchema`):** Enforces unique kebab-case slug (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), `name` (`2..80`), compact `short_label` (`2..32`), `sort_order` (`0..9999`), system segment immutability (`is_system` / `sermons` active lock), and `ON DELETE RESTRICT` when posts are attached.
 - **Events (`eventSchema`):** Requires `title`, `description`, `start_at`, `location`. `theme`, `end_at`, `flyer_image_url` are `.nullable().optional()`.
 - **Testimonies Moderation:** `updateTestimonyStatusAction(id, 'approved' | 'archived')` and `markTestimoniesReadAction(ids: string[])` (`is_read_in_service = true`, `read_in_service_at = new Date().toISOString()`).

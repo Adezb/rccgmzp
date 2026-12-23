@@ -6,6 +6,7 @@ import { requireActiveAdmin } from "@/lib/auth/admin";
 import { extractStorageObjectPath } from "@/lib/media/storage";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { sermonFormSchema, slugifyText } from "@/lib/validators/sermon";
+import type { Json } from "@/types/database";
 
 export interface SermonActionState {
   error?: string;
@@ -14,17 +15,33 @@ export interface SermonActionState {
 
 function parseFormPayload(formData: FormData) {
   return sermonFormSchema.safeParse({
+    segment_id: formData.get("segment_id"),
     title: formData.get("title"),
     slug: formData.get("slug"),
     preacher: formData.get("preacher"),
     scripture_reference: formData.get("scripture_reference"),
+    memory_verse: formData.get("memory_verse"),
+    attribution: formData.get("attribution"),
     sermon_date: formData.get("sermon_date"),
-    devotional_text: formData.get("devotional_text"),
+    // Never persist client-supplied plain text unchanged; always derive from validated content_json.
+    devotional_text: "",
+    content_json: formData.get("content_json"),
     youtube_url: formData.get("youtube_url"),
     cover_image_url: formData.get("cover_image_url"),
     audio_mp3_url: formData.get("audio_mp3_url"),
     is_published: formData.get("is_published") === "on",
   });
+}
+
+async function resolveDefaultSegmentId(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>
+): Promise<string | null> {
+  const { data } = await supabase
+    .from("word_segments")
+    .select("id")
+    .eq("slug", "sermons")
+    .maybeSingle();
+  return data?.id ?? null;
 }
 
 async function cleanupReplacedAssets(
@@ -57,26 +74,54 @@ export async function createSermonAction(
 
   if (!parsed.success) {
     return {
-      error: "Please fix the highlighted sermon fields before saving.",
+      error: "Please fix the highlighted fields before saving.",
       fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  if (!parsed.data.content_json) {
+    return {
+      error: "Please fix the highlighted fields before saving.",
+      fieldErrors: {
+        content_json: [
+          "Devotional / sermon notes must be at least 20 characters.",
+        ],
+        devotional_text: [
+          "Devotional / sermon notes must be at least 20 characters.",
+        ],
+      },
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const segmentId =
+    parsed.data.segment_id ?? (await resolveDefaultSegmentId(supabase));
+
+  if (!segmentId) {
+    return {
+      error: "Selected content segment could not be resolved.",
+      fieldErrors: { segment_id: ["Please select a valid segment."] },
     };
   }
 
   const baseSlug = parsed.data.slug || slugifyText(parsed.data.title) || "sermon";
   const isManualSlug = Boolean(parsed.data.slug);
-  const supabase = await createSupabaseServerClient();
 
   let targetSlug = baseSlug;
   let attempt = 0;
 
   while (attempt < 3) {
     const { error } = await supabase.from("sermons").insert({
+      segment_id: segmentId,
       slug: targetSlug,
       title: parsed.data.title,
       preacher: parsed.data.preacher,
       scripture_reference: parsed.data.scripture_reference,
+      memory_verse: parsed.data.memory_verse,
+      attribution: parsed.data.attribution,
       sermon_date: parsed.data.sermon_date,
       devotional_text: parsed.data.devotional_text,
+      content_json: parsed.data.content_json as unknown as Json,
       youtube_url: parsed.data.youtube_url,
       cover_image_url: parsed.data.cover_image_url,
       audio_mp3_url: parsed.data.audio_mp3_url,
@@ -90,13 +135,14 @@ export async function createSermonAction(
       revalidatePath(`/sermons/${targetSlug}`);
       revalidatePath("/admin");
       revalidatePath("/admin/sermons");
+      revalidatePath("/admin/sermons/segments");
       redirect("/admin/sermons");
     }
 
     if (error.code === "23505") {
       if (isManualSlug) {
         return {
-          error: "A sermon with this URL slug already exists.",
+          error: "An entry with this URL slug already exists.",
           fieldErrors: { slug: ["Choose a unique URL slug."] },
         };
       }
@@ -105,10 +151,12 @@ export async function createSermonAction(
       continue;
     }
 
-    return { error: error.message || "Could not save sermon." };
+    return { error: error.message || "Could not save entry." };
   }
 
-  return { error: "Could not generate a unique URL slug. Please set one manually." };
+  return {
+    error: "Could not generate a unique URL slug. Please set one manually.",
+  };
 }
 
 export async function updateSermonAction(
@@ -121,34 +169,53 @@ export async function updateSermonAction(
 
   if (!parsed.success) {
     return {
-      error: "Please fix the highlighted sermon fields before saving.",
+      error: "Please fix the highlighted fields before saving.",
       fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  if (!parsed.data.content_json) {
+    return {
+      error: "Please fix the highlighted fields before saving.",
+      fieldErrors: {
+        content_json: [
+          "Devotional / sermon notes must be at least 20 characters.",
+        ],
+        devotional_text: [
+          "Devotional / sermon notes must be at least 20 characters.",
+        ],
+      },
     };
   }
 
   const supabase = await createSupabaseServerClient();
   const { data: existing, error: fetchError } = await supabase
     .from("sermons")
-    .select("slug, cover_image_url, audio_mp3_url")
+    .select("slug, segment_id, cover_image_url, audio_mp3_url")
     .eq("id", sermonId)
     .maybeSingle();
 
   if (fetchError || !existing) {
-    return { error: "Sermon record not found." };
+    return { error: "Sermon or devotional record not found." };
   }
 
   const nextSlug =
     parsed.data.slug || slugifyText(parsed.data.title) || existing.slug;
+  const nextSegmentId = parsed.data.segment_id ?? existing.segment_id;
 
   const { error } = await supabase
     .from("sermons")
     .update({
+      segment_id: nextSegmentId,
       slug: nextSlug,
       title: parsed.data.title,
       preacher: parsed.data.preacher,
       scripture_reference: parsed.data.scripture_reference,
+      memory_verse: parsed.data.memory_verse,
+      attribution: parsed.data.attribution,
       sermon_date: parsed.data.sermon_date,
       devotional_text: parsed.data.devotional_text,
+      content_json: parsed.data.content_json as unknown as Json,
       youtube_url: parsed.data.youtube_url,
       cover_image_url: parsed.data.cover_image_url,
       audio_mp3_url: parsed.data.audio_mp3_url,
@@ -159,11 +226,11 @@ export async function updateSermonAction(
   if (error) {
     if (error.code === "23505") {
       return {
-        error: "Another sermon already uses this URL slug.",
+        error: "Another entry already uses this URL slug.",
         fieldErrors: { slug: ["Choose a unique URL slug."] },
       };
     }
-    return { error: error.message || "Could not update sermon." };
+    return { error: error.message || "Could not update entry." };
   }
 
   await cleanupReplacedAssets(
@@ -179,6 +246,7 @@ export async function updateSermonAction(
   revalidatePath(`/sermons/${nextSlug}`);
   revalidatePath("/admin");
   revalidatePath("/admin/sermons");
+  revalidatePath("/admin/sermons/segments");
   redirect("/admin/sermons");
 }
 
@@ -238,4 +306,5 @@ export async function deleteSermonAction(formData: FormData): Promise<void> {
   revalidatePath("/sermons");
   revalidatePath("/admin");
   revalidatePath("/admin/sermons");
+  revalidatePath("/admin/sermons/segments");
 }

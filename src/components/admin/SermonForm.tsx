@@ -2,8 +2,9 @@
 
 import { Headphones, ImageIcon, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import type { SermonActionState } from "@/app/admin/(dashboard)/sermons/actions";
+import { RichTextEditor } from "@/components/admin/RichTextEditor";
 import { Button } from "@/components/ui/Button";
 import {
   compressImageForUpload,
@@ -11,13 +12,20 @@ import {
 } from "@/lib/media/compress-image";
 import { DEFAULT_SERMON_COVER_IMAGE } from "@/lib/media/storage";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import type { Sermon } from "@/types/database";
+import {
+  extractPlainTextFromRichText,
+  parseRichTextDoc,
+  plainTextToRichTextDoc,
+} from "@/lib/word/rich-text";
+import type { Sermon, WordSegment } from "@/types/database";
 
 interface SermonFormProps {
   action: (
     prevState: SermonActionState,
     formData: FormData
   ) => Promise<SermonActionState>;
+  segments: WordSegment[];
+  defaultSegmentId?: string;
   initialSermon?: Sermon;
   submitLabel: string;
 }
@@ -26,8 +34,50 @@ function sanitizeFilename(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
 }
 
+function getPlaceholdersForSegment(slug: string | undefined) {
+  if (slug === "daily-devotionals") {
+    return {
+      preacher: "e.g. Pastor E.A. Adeboye",
+      scripture: "e.g. Psalm 23:1–6 (optional)",
+      memoryVerse:
+        "e.g. The LORD is my shepherd; I shall not want. — Psalm 23:1",
+      attribution: "e.g. Open Heavens by Pastor E.A. Adeboye",
+      editor:
+        "Write today's daily devotional message, reflection, and prayer point...",
+    };
+  }
+  if (slug === "weekly-devotionals") {
+    return {
+      preacher: "e.g. Parish Pastor / Minister",
+      scripture: "e.g. Proverbs 4:7 (optional)",
+      memoryVerse: "Optional memory verse for midweek study",
+      attribution: "e.g. Tuesday Wisdom Class / Thursday PPP",
+      editor:
+        "Write the Wisdom Class or PPP study outline, key points, and prayer focus...",
+    };
+  }
+  return {
+    preacher: "e.g. Pastor-in-Charge",
+    scripture: "e.g. Obadiah 1:17 (optional)",
+    memoryVerse: "Optional anchor verse or key takeaway",
+    attribution: "e.g. Sunday Worship Service (optional)",
+    editor:
+      "Write sermon outline, devotional notes, scripture insights, and prayer points...",
+  };
+}
+
+function getLocalIsoDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function SermonForm({
   action,
+  segments,
+  defaultSegmentId,
   initialSermon,
   submitLabel,
 }: SermonFormProps) {
@@ -35,6 +85,51 @@ export function SermonForm({
     SermonActionState,
     FormData
   >(action, {});
+
+  const resolvedDefaultSegmentId =
+    initialSermon?.segment_id ??
+    defaultSegmentId ??
+    segments.find((s) => s.slug === "sermons")?.id ??
+    segments[0]?.id ??
+    "";
+
+  const [selectedSegmentId, setSelectedSegmentId] = useState(
+    resolvedDefaultSegmentId
+  );
+  const [sermonDate, setSermonDate] = useState(
+    () => initialSermon?.sermon_date ?? getLocalIsoDate()
+  );
+  const [title, setTitle] = useState(initialSermon?.title ?? "");
+  const [preacher, setPreacher] = useState(initialSermon?.preacher ?? "");
+  const [scriptureReference, setScriptureReference] = useState(
+    initialSermon?.scripture_reference ?? ""
+  );
+  const [attribution, setAttribution] = useState(
+    initialSermon?.attribution ?? ""
+  );
+  const [slug, setSlug] = useState(initialSermon?.slug ?? "");
+  const [memoryVerse, setMemoryVerse] = useState(
+    initialSermon?.memory_verse ?? ""
+  );
+  const [youtubeUrl, setYoutubeUrl] = useState(
+    initialSermon?.youtube_url ?? ""
+  );
+  const [isPublished, setIsPublished] = useState(
+    initialSermon?.is_published ?? true
+  );
+
+  const initialRichDoc = useMemo(() => {
+    const parsed = parseRichTextDoc(initialSermon?.content_json);
+    if (parsed) return parsed;
+    return plainTextToRichTextDoc(initialSermon?.devotional_text ?? "");
+  }, [initialSermon?.content_json, initialSermon?.devotional_text]);
+
+  const [contentJsonString, setContentJsonString] = useState(() =>
+    JSON.stringify(initialRichDoc)
+  );
+  const [plainTextValue, setPlainTextValue] = useState(() =>
+    extractPlainTextFromRichText(initialRichDoc)
+  );
 
   const [coverUrl, setCoverUrl] = useState(
     initialSermon?.cover_image_url ?? ""
@@ -161,13 +256,19 @@ export function SermonForm({
     }
   }
 
+  const activeSegment = segments.find((s) => s.id === selectedSegmentId);
+  const placeholders = getPlaceholdersForSegment(activeSegment?.slug);
+  const bodyError =
+    state.fieldErrors?.content_json?.[0] ??
+    state.fieldErrors?.devotional_text?.[0];
+
   const busy = isPending || uploadingCover || uploadingAudio;
   const activeCoverPreview = coverPreviewUrl ?? (coverUrl || null);
 
   return (
     <form
       action={formAction}
-      className="max-w-5xl space-y-8 rounded-2xl border border-[#0b1d3a]/15 bg-white p-6 shadow-xs sm:p-8"
+      className="max-w-4xl space-y-8 rounded-2xl border border-[#0b1d3a]/15 bg-white p-6 shadow-xs sm:p-8"
       noValidate
     >
       {state.error ? (
@@ -180,19 +281,75 @@ export function SermonForm({
       ) : null}
 
       <div className="grid gap-6 md:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="sermon-segment"
+            className="text-sm font-semibold text-[#0b1d3a]"
+          >
+            Content Segment <span aria-hidden="true">*</span>
+          </label>
+          <select
+            id="sermon-segment"
+            name="segment_id"
+            required
+            value={selectedSegmentId}
+            onChange={(e) => setSelectedSegmentId(e.target.value)}
+            className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
+          >
+            {segments.map((seg) => (
+              <option key={seg.id} value={seg.id}>
+                {seg.name}
+                {seg.is_active ? "" : " (Hidden)"}
+              </option>
+            ))}
+          </select>
+          {activeSegment?.description ? (
+            <p className="text-xs text-[#64748b]">{activeSegment.description}</p>
+          ) : null}
+          {state.fieldErrors?.segment_id?.[0] ? (
+            <p role="alert" className="text-xs font-medium text-[#8b1e2d]">
+              {state.fieldErrors.segment_id[0]}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="sermon-date"
+            className="text-sm font-semibold text-[#0b1d3a]"
+          >
+            Date <span aria-hidden="true">*</span>
+          </label>
+          <input
+            id="sermon-date"
+            name="sermon_date"
+            type="date"
+            required
+            value={sermonDate}
+            onChange={(e) => setSermonDate(e.target.value)}
+            className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
+          />
+          {state.fieldErrors?.sermon_date?.[0] ? (
+            <p role="alert" className="text-xs font-medium text-[#8b1e2d]">
+              {state.fieldErrors.sermon_date[0]}
+            </p>
+          ) : null}
+        </div>
+
         <div className="flex flex-col gap-1.5 md:col-span-2">
           <label
             htmlFor="sermon-title"
             className="text-sm font-semibold text-[#0b1d3a]"
           >
-            Sermon Title <span aria-hidden="true">*</span>
+            Title <span aria-hidden="true">*</span>
           </label>
           <input
             id="sermon-title"
             name="title"
             type="text"
             required
-            defaultValue={initialSermon?.title ?? ""}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
           {state.fieldErrors?.title?.[0] ? (
@@ -207,14 +364,16 @@ export function SermonForm({
             htmlFor="sermon-preacher"
             className="text-sm font-semibold text-[#0b1d3a]"
           >
-            Preacher <span aria-hidden="true">*</span>
+            Preacher / Author <span aria-hidden="true">*</span>
           </label>
           <input
             id="sermon-preacher"
             name="preacher"
             type="text"
             required
-            defaultValue={initialSermon?.preacher ?? ""}
+            placeholder={placeholders.preacher}
+            value={preacher}
+            onChange={(e) => setPreacher(e.target.value)}
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
           {state.fieldErrors?.preacher?.[0] ? (
@@ -229,15 +388,15 @@ export function SermonForm({
             htmlFor="sermon-scripture"
             className="text-sm font-semibold text-[#0b1d3a]"
           >
-            Scripture Reference <span aria-hidden="true">*</span>
+            Scripture Reference (optional)
           </label>
           <input
             id="sermon-scripture"
             name="scripture_reference"
             type="text"
-            required
-            defaultValue={initialSermon?.scripture_reference ?? ""}
-            placeholder="e.g. Obadiah 1:17"
+            value={scriptureReference}
+            onChange={(e) => setScriptureReference(e.target.value)}
+            placeholder={placeholders.scripture}
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
           {state.fieldErrors?.scripture_reference?.[0] ? (
@@ -249,25 +408,23 @@ export function SermonForm({
 
         <div className="flex flex-col gap-1.5">
           <label
-            htmlFor="sermon-date"
+            htmlFor="sermon-attribution"
             className="text-sm font-semibold text-[#0b1d3a]"
           >
-            Sermon Date <span aria-hidden="true">*</span>
+            Source / Attribution (optional)
           </label>
           <input
-            id="sermon-date"
-            name="sermon_date"
-            type="date"
-            required
-            defaultValue={
-              initialSermon?.sermon_date ??
-              new Date().toISOString().slice(0, 10)
-            }
+            id="sermon-attribution"
+            name="attribution"
+            type="text"
+            value={attribution}
+            onChange={(e) => setAttribution(e.target.value)}
+            placeholder={placeholders.attribution}
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
-          {state.fieldErrors?.sermon_date?.[0] ? (
+          {state.fieldErrors?.attribution?.[0] ? (
             <p role="alert" className="text-xs font-medium text-[#8b1e2d]">
-              {state.fieldErrors.sermon_date[0]}
+              {state.fieldErrors.attribution[0]}
             </p>
           ) : null}
         </div>
@@ -283,7 +440,8 @@ export function SermonForm({
             id="sermon-slug"
             name="slug"
             type="text"
-            defaultValue={initialSermon?.slug ?? ""}
+            value={slug}
+            onChange={(e) => setSlug(e.target.value)}
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -292,7 +450,7 @@ export function SermonForm({
             className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
           />
           <span id="slug-hint" className="text-xs text-[#64748b]">
-            Leave blank to generate automatically from the sermon title.
+            Leave blank to generate automatically from the title.
           </span>
           {state.fieldErrors?.slug?.[0] ? (
             <p role="alert" className="text-xs font-medium text-[#8b1e2d]">
@@ -303,22 +461,57 @@ export function SermonForm({
 
         <div className="flex flex-col gap-1.5 md:col-span-2">
           <label
-            htmlFor="sermon-devotional"
+            htmlFor="sermon-memory-verse"
             className="text-sm font-semibold text-[#0b1d3a]"
           >
-            Devotional / Sermon Notes <span aria-hidden="true">*</span>
+            Memory Verse (optional — highlighted on devotional cards &amp; reader)
           </label>
           <textarea
-            id="sermon-devotional"
-            name="devotional_text"
-            required
-            rows={9}
-            defaultValue={initialSermon?.devotional_text ?? ""}
-            className="w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base leading-relaxed text-[#0b1d3a]"
+            id="sermon-memory-verse"
+            name="memory_verse"
+            rows={2}
+            value={memoryVerse}
+            onChange={(e) => setMemoryVerse(e.target.value)}
+            placeholder={placeholders.memoryVerse}
+            className="w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#0b1d3a]"
           />
-          {state.fieldErrors?.devotional_text?.[0] ? (
+          {state.fieldErrors?.memory_verse?.[0] ? (
             <p role="alert" className="text-xs font-medium text-[#8b1e2d]">
-              {state.fieldErrors.devotional_text[0]}
+              {state.fieldErrors.memory_verse[0]}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-col gap-1.5 md:col-span-2">
+          <span
+            id="sermon-body-label"
+            className="text-sm font-semibold text-[#0b1d3a]"
+          >
+            Message / Devotional Content <span aria-hidden="true">*</span>
+          </span>
+          <input type="hidden" name="content_json" value={contentJsonString} />
+          <input type="hidden" name="devotional_text" value={plainTextValue} />
+
+          <RichTextEditor
+            id="sermon-rich-body"
+            labelId="sermon-body-label"
+            initialDoc={initialRichDoc}
+            placeholder={placeholders.editor}
+            describedBy={bodyError ? "sermon-body-error" : undefined}
+            hasError={Boolean(bodyError)}
+            onChange={(serializedJson, plainText) => {
+              setContentJsonString(serializedJson);
+              setPlainTextValue(plainText);
+            }}
+          />
+
+          {bodyError ? (
+            <p
+              id="sermon-body-error"
+              role="alert"
+              className="text-xs font-medium text-[#8b1e2d]"
+            >
+              {bodyError}
             </p>
           ) : null}
         </div>
@@ -341,7 +534,8 @@ export function SermonForm({
             id="sermon-youtube"
             name="youtube_url"
             type="url"
-            defaultValue={initialSermon?.youtube_url ?? ""}
+            value={youtubeUrl}
+            onChange={(e) => setYoutubeUrl(e.target.value)}
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -415,7 +609,7 @@ export function SermonForm({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={activeCoverPreview}
-                alt="Selected sermon cover preview"
+                alt="Selected cover preview"
                 className="aspect-video w-full object-cover"
               />
             </div>
@@ -482,7 +676,8 @@ export function SermonForm({
           id="sermon-published"
           name="is_published"
           type="checkbox"
-          defaultChecked={initialSermon?.is_published ?? true}
+          checked={isPublished}
+          onChange={(e) => setIsPublished(e.target.checked)}
           className="size-5 rounded border-[#475569] accent-[#0b1d3a]"
         />
         <label

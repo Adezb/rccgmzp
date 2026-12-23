@@ -9,13 +9,17 @@ interface OfflineAwareSermonCoverProps {
   alt: string;
   unoptimized?: boolean;
   label?: string;
+  priority?: boolean;
+  sizes?: string;
 }
 
 export function OfflineAwareSermonCover({
   src,
   alt,
   unoptimized = false,
-  label = "Word of Life · Weekly Devotionals",
+  label = "Word of Life · Sermons & Devotionals",
+  priority = false,
+  sizes = "(max-width: 767px) 100vw, 42vw",
 }: OfflineAwareSermonCoverProps) {
   const isOnline = useOnlineStatus();
 
@@ -34,8 +38,10 @@ export function OfflineAwareSermonCover({
       src={src}
       alt={alt}
       fill
-      sizes="(max-width: 767px) 100vw, 42vw"
-      loading="lazy"
+      sizes={sizes}
+      priority={priority}
+      fetchPriority={priority ? "high" : undefined}
+      loading={priority ? undefined : "lazy"}
       unoptimized={unoptimized}
       className="object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
     />

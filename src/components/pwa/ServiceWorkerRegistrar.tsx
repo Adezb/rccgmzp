@@ -2,12 +2,13 @@
 
 import { useEffect } from "react";
 
-const WARMED_SESSION_KEY = "mzp_sw_warmed_v2";
+const WARMED_SESSION_KEY = "mzp_sw_warmed_v3";
 const CORE_WARM_ROUTES = [
   "/",
   "/about",
   "/departments",
   "/give",
+  "/sermons",
   "/hymns",
   "/contact",
   "/prayer-request",

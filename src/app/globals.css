@@ -219,3 +219,85 @@ html:has([data-projection-transparent="true"]) body {
   background-color: transparent !important;
   overflow: hidden !important;
 }
+
+/* Admin Tiptap WYSIWYG Canvas Styles */
+.mzp-richtext-editor .ProseMirror {
+  min-height: 280px;
+  outline: none;
+}
+
+.mzp-richtext-editor .ProseMirror p {
+  margin-bottom: 0.9rem;
+  line-height: 1.75;
+}
+
+.mzp-richtext-editor .ProseMirror p:last-child {
+  margin-bottom: 0;
+}
+
+.mzp-richtext-editor .ProseMirror h2 {
+  margin-top: 1.35rem;
+  margin-bottom: 0.55rem;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--navy-950);
+}
+
+.mzp-richtext-editor .ProseMirror h3 {
+  margin-top: 1.1rem;
+  margin-bottom: 0.45rem;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--navy-800);
+}
+
+.mzp-richtext-editor .ProseMirror blockquote {
+  margin-block: 1rem;
+  border-inline-start: 4px solid var(--gold-500);
+  border-radius: 0 0.75rem 0.75rem 0;
+  background-color: var(--alabaster-50);
+  padding: 0.85rem 1.2rem;
+  font-style: italic;
+  color: var(--navy-800);
+}
+
+.mzp-richtext-editor .ProseMirror ul {
+  margin-block: 0.85rem;
+  list-style-type: disc;
+  padding-inline-start: 1.5rem;
+}
+
+.mzp-richtext-editor .ProseMirror ol {
+  margin-block: 0.85rem;
+  list-style-type: decimal;
+  padding-inline-start: 1.5rem;
+}
+
+.mzp-richtext-editor .ProseMirror li + li {
+  margin-top: 0.35rem;
+}
+
+.mzp-richtext-editor .ProseMirror u {
+  text-decoration-color: color-mix(in oklab, var(--gold-600) 70%, transparent);
+  text-underline-offset: 4px;
+}
+
+.mzp-richtext-editor .ProseMirror a {
+  font-weight: 600;
+  color: var(--navy-800);
+  text-decoration: underline;
+  text-decoration-color: var(--gold-600);
+  text-underline-offset: 4px;
+}
+
+.mzp-richtext-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: #64748b;
+  pointer-events: none;
+}
