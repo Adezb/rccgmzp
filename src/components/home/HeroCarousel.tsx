@@ -1,17 +1,14 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { AnimatePresence, useIsPresent, type Variants } from "motion/react";
 import * as m from "motion/react-m";
 import Image from "next/image";
 import {
-  useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type FocusEvent,
-  type PointerEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   type TouchEvent,
@@ -27,8 +24,6 @@ const SLIDES = [
   { id: "welcome", markerName: "Welcome to Mount Zion" },
   { id: "basilica", markerName: "The Zion Basilica Project" },
 ] as const;
-
-const AUTO_ADVANCE_MS = 5500;
 
 const SLIDE_VARIANTS: Variants = {
   enter: (custom: { dir: number; reduced: boolean }) =>
@@ -71,7 +66,7 @@ interface CarouselSlideProps {
     duration: number;
     ease?: readonly [number, number, number, number];
   };
-  fallbackFocusRef: RefObject<HTMLButtonElement | null>;
+  fallbackFocusContainerRef: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }
 
@@ -79,7 +74,7 @@ function CarouselSlide({
   ariaLabel,
   custom,
   transition,
-  fallbackFocusRef,
+  fallbackFocusContainerRef,
   children,
 }: CarouselSlideProps) {
   const isPresent = useIsPresent();
@@ -91,13 +86,20 @@ function CarouselSlide({
 
     if (!isPresent) {
       if (article.contains(document.activeElement)) {
-        fallbackFocusRef.current?.focus();
+        const fallbackTarget =
+          fallbackFocusContainerRef.current?.querySelector<HTMLButtonElement>(
+            'button[aria-current="true"]'
+          ) ??
+          fallbackFocusContainerRef.current?.querySelector<HTMLButtonElement>(
+            "button"
+          );
+        fallbackTarget?.focus();
       }
       article.inert = true;
     } else {
       article.inert = false;
     }
-  }, [fallbackFocusRef, isPresent]);
+  }, [fallbackFocusContainerRef, isPresent]);
 
   return (
     <m.article
@@ -123,133 +125,59 @@ export function HeroCarousel() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [statusMessage, setStatusMessage] = useState("");
-  const [isHovered, setIsHovered] = useState(false);
-  const [isFocused, setIsFocused] = useState(false);
-  const [isTabHidden, setIsTabHidden] = useState(false);
-  const [isTouching, setIsTouching] = useState(false);
-  const [isUserPaused, setIsUserPaused] = useState(false);
-  const [isExplicitPlay, setIsExplicitPlay] = useState(false);
-  const [ignoreHoverFocus, setIgnoreHoverFocus] = useState(false);
 
   const prefersReducedMotion = usePrefersReducedMotion();
   const isOnline = useOnlineStatus();
-  const isAutoplayPaused =
-    isUserPaused || (prefersReducedMotion && !isExplicitPlay);
-  const sectionRef = useRef<HTMLElement | null>(null);
-  const pauseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dotsContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ id: number; x: number; y: number } | null>(
     null
   );
 
-  const goToSlide = useCallback(
-    (targetIndex: number, explicitDir?: 1 | -1, announce = true) => {
-      const normalized =
-        ((targetIndex % SLIDES.length) + SLIDES.length) % SLIDES.length;
-      if (normalized === activeIndex) return;
+  const goToSlide = (targetIndex: number, explicitDir?: 1 | -1) => {
+    const normalized =
+      ((targetIndex % SLIDES.length) + SLIDES.length) % SLIDES.length;
+    if (normalized === activeIndex) return;
 
-      const nextDir: 1 | -1 =
-        explicitDir ?? (normalized > activeIndex ? 1 : -1);
-      setDirection(nextDir);
-      setActiveIndex(normalized);
+    const nextDir: 1 | -1 =
+      explicitDir ?? (normalized > activeIndex ? 1 : -1);
+    setDirection(nextDir);
+    setActiveIndex(normalized);
 
-      if (announce) {
-        const slideMeta = SLIDES[normalized];
-        setStatusMessage(
-          `Slide ${normalized + 1} of ${SLIDES.length}${
-            slideMeta ? `: ${slideMeta.markerName}` : ""
-          }`
-        );
-      } else {
-        setStatusMessage("");
-      }
-    },
-    [activeIndex]
-  );
+    const slideMeta = SLIDES[normalized];
+    setStatusMessage(
+      `Slide ${normalized + 1} of ${SLIDES.length}${
+        slideMeta ? `: ${slideMeta.markerName}` : ""
+      }`
+    );
+  };
 
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-
-    const handleVisibility = () => {
-      setIsTabHidden(document.hidden);
-    };
-    handleVisibility();
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () =>
-      document.removeEventListener("visibilitychange", handleVisibility);
-  }, []);
-
-  useEffect(() => {
-    if (
-      (!isExplicitPlay && prefersReducedMotion) ||
-      (!ignoreHoverFocus && (isHovered || isFocused)) ||
-      isTabHidden ||
-      isTouching ||
-      isUserPaused
-    ) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
 
-    const timer = setTimeout(() => {
-      goToSlide(activeIndex + 1, 1, false);
-    }, AUTO_ADVANCE_MS);
-
-    return () => clearTimeout(timer);
-  }, [
-    activeIndex,
-    goToSlide,
-    ignoreHoverFocus,
-    isExplicitPlay,
-    isFocused,
-    isHovered,
-    isTabHidden,
-    isTouching,
-    isUserPaused,
-    prefersReducedMotion,
-  ]);
-
-  const handleToggleAutoplay = () => {
-    if (isAutoplayPaused) {
-      setIsUserPaused(false);
-      setIsExplicitPlay(true);
-      setIgnoreHoverFocus(true);
-    } else {
-      setIsUserPaused(true);
-      setIsExplicitPlay(false);
-      setIgnoreHoverFocus(false);
-    }
-  };
-
-  const handlePointerEnter = (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "touch") return;
-    setIsHovered(true);
-  };
-
-  const handlePointerLeave = (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "touch") return;
-    setIsHovered(false);
-    if (!isFocused) {
-      setIgnoreHoverFocus(false);
-    }
-  };
-
-  const handleFocusCapture = (event: FocusEvent<HTMLElement>) => {
-    setIsFocused(true);
-    if (event.target !== pauseBtnRef.current) {
-      setIgnoreHoverFocus(false);
-    }
-  };
-
-  const handleBlurCapture = (event: FocusEvent<HTMLElement>) => {
-    if (!sectionRef.current?.contains(event.relatedTarget as Node | null)) {
-      setIsFocused(false);
-      if (!isHovered) {
-        setIgnoreHoverFocus(false);
+    if (event.target instanceof HTMLElement) {
+      const { tagName, isContentEditable } = event.target;
+      if (
+        isContentEditable ||
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        tagName === "SELECT"
+      ) {
+        return;
       }
+    }
+
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      goToSlide(activeIndex - 1, -1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      goToSlide(activeIndex + 1, 1);
     }
   };
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    setIsTouching(true);
     if (event.touches.length !== 1) {
       touchStartRef.current = null;
       return;
@@ -271,9 +199,6 @@ export function HeroCarousel() {
 
   const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
     const start = touchStartRef.current;
-    if (event.touches.length === 0) {
-      setIsTouching(false);
-    }
     if (!start) return;
 
     const matchingTouch = Array.from(event.changedTouches).find(
@@ -291,7 +216,6 @@ export function HeroCarousel() {
 
   const handleTouchCancel = () => {
     touchStartRef.current = null;
-    setIsTouching(false);
   };
 
   const currentSlide = SLIDES[activeIndex] ?? SLIDES[0];
@@ -301,14 +225,10 @@ export function HeroCarousel() {
 
   return (
     <section
-      ref={sectionRef}
       role="region"
       aria-roledescription="carousel"
       aria-label="Parish Highlights"
-      onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
-      onFocusCapture={handleFocusCapture}
-      onBlurCapture={handleBlurCapture}
+      onKeyDown={handleKeyDown}
       className="relative overflow-x-clip bg-[#0b1d3a] text-white"
     >
       {/* Subtle non-intrusive radial gold/navy ambient backdrop */}
@@ -357,7 +277,7 @@ export function HeroCarousel() {
               ariaLabel="1 of 2"
               custom={{ dir: direction, reduced: prefersReducedMotion }}
               transition={transitionConfig}
-              fallbackFocusRef={pauseBtnRef}
+              fallbackFocusContainerRef={dotsContainerRef}
             >
               <div className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 sm:py-14 md:px-16 lg:px-20 lg:py-16">
                 <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
@@ -454,7 +374,7 @@ export function HeroCarousel() {
               ariaLabel="2 of 2"
               custom={{ dir: direction, reduced: prefersReducedMotion }}
               transition={transitionConfig}
-              fallbackFocusRef={pauseBtnRef}
+              fallbackFocusContainerRef={dotsContainerRef}
             >
               <div className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 sm:py-14 md:px-16 lg:px-20 lg:py-16">
                 <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
@@ -534,7 +454,7 @@ export function HeroCarousel() {
         </AnimatePresence>
       </div>
 
-      {/* Bottom Control Bar: mobile Prev/Next flanking slide dots, Pause/Play control + polite status live region */}
+      {/* Bottom Control Bar: centered slide dots (flanked by mobile Prev/Next) + polite status live region */}
       <div className="relative z-20 border-t border-white/10 bg-[#071327]/90 py-2.5">
         <div className="mx-auto flex max-w-7xl items-center justify-center gap-2.5 px-4 sm:gap-3">
           <button
@@ -546,7 +466,7 @@ export function HeroCarousel() {
             <ChevronLeft aria-hidden="true" className="size-5" />
           </button>
 
-          <div className="flex items-center gap-2">
+          <div ref={dotsContainerRef} className="flex items-center gap-2">
             {SLIDES.map((slide, index) => {
               const isCurrent = activeIndex === index;
               return (
@@ -578,31 +498,6 @@ export function HeroCarousel() {
             className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-[#0b1d3a] text-white transition hover:bg-[#16325c] md:hidden"
           >
             <ChevronRight aria-hidden="true" className="size-5" />
-          </button>
-
-          <button
-            ref={pauseBtnRef}
-            type="button"
-            onClick={handleToggleAutoplay}
-            aria-pressed={isAutoplayPaused}
-            aria-label={
-              isAutoplayPaused
-                ? "Play automatic slide rotation"
-                : "Pause automatic slide rotation"
-            }
-            className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/25 bg-[#0b1d3a] px-3 text-xs font-semibold text-white transition hover:bg-[#16325c]"
-          >
-            {isAutoplayPaused ? (
-              <>
-                <Play aria-hidden="true" className="size-3.5 fill-current" />
-                <span>Play</span>
-              </>
-            ) : (
-              <>
-                <Pause aria-hidden="true" className="size-3.5" />
-                <span>Pause</span>
-              </>
-            )}
           </button>
         </div>
 

@@ -50,7 +50,12 @@ test.describe("Core public journeys, accessibility & UI regression checks", () =
     });
     expect(headerImgLoaded).toBe(true);
 
-    // Slide 1 photography & carousel controls
+    // Slide 1 photography & manual-only carousel controls (no Pause/Play autoplay toggle)
+    const heroCarousel = page.locator('section[aria-label="Parish Highlights"]');
+    await expect(
+      heroCarousel.getByRole("button", { name: /pause|play|automatic slide/i })
+    ).toHaveCount(0);
+
     const slide1Loaded = await page.evaluate(() => {
       const img = document.querySelector(
         'article[aria-label="1 of 2"] figure img'
@@ -89,6 +94,65 @@ test.describe("Core public journeys, accessibility & UI regression checks", () =
         img instanceof HTMLImageElement &&
         img.complete &&
         img.naturalWidth > 0
+      );
+    });
+    await expect(
+      page.locator('button[aria-label^="Go to slide 1"]')
+    ).toHaveAttribute("aria-current", "true");
+
+    // Clickable slide indicator dots
+    await page.locator('button[aria-label^="Go to slide 2"]').click();
+    await page.waitForFunction(() => {
+      const slide2 = document.querySelector('article[aria-label="2 of 2"]');
+      const slide1 = document.querySelector('article[aria-label="1 of 2"]');
+      return (
+        slide2 !== null &&
+        slide1 === null &&
+        getComputedStyle(slide2).opacity === "1"
+      );
+    });
+    await expect(
+      page.locator('button[aria-label^="Go to slide 2"]')
+    ).toHaveAttribute("aria-current", "true");
+
+    await page.locator('button[aria-label^="Go to slide 1"]').click();
+    await page.waitForFunction(() => {
+      const slide1 = document.querySelector('article[aria-label="1 of 2"]');
+      const slide2 = document.querySelector('article[aria-label="2 of 2"]');
+      return (
+        slide1 !== null &&
+        slide2 === null &&
+        getComputedStyle(slide1).opacity === "1"
+      );
+    });
+    await expect(
+      page.locator('button[aria-label^="Go to slide 1"]')
+    ).toHaveAttribute("aria-current", "true");
+
+    // Keyboard ArrowRight / ArrowLeft navigation & exiting-slide focus recovery
+    await heroCarousel.getByRole("link", { name: "Plan Your Visit" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(() => {
+      const slide2 = document.querySelector('article[aria-label="2 of 2"]');
+      const slide1 = document.querySelector('article[aria-label="1 of 2"]');
+      return (
+        slide2 !== null &&
+        slide1 === null &&
+        getComputedStyle(slide2).opacity === "1"
+      );
+    });
+    const dot2 = page.locator('button[aria-label^="Go to slide 2"]');
+    await expect(dot2).toHaveAttribute("aria-current", "true");
+    await expect(dot2).toBeFocused();
+
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(() => {
+      const slide1 = document.querySelector('article[aria-label="1 of 2"]');
+      const slide2 = document.querySelector('article[aria-label="2 of 2"]');
+      return (
+        slide1 !== null &&
+        slide2 === null &&
+        getComputedStyle(slide1).opacity === "1"
       );
     });
     await expect(
