@@ -62,6 +62,14 @@ const VALID_FONT_SCALES = new Set<FontScale>([
   "xxlarge",
 ]);
 
+const VALID_QR_OVERLAYS = new Set<QrOverlayType>([
+  "none",
+  "hymns",
+  "give",
+  "testimonies",
+  "welcome",
+]);
+
 function asOptionalTrimmedString(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -237,6 +245,12 @@ export function mapProjectionRowToSnapshot(
       ? (row.font_scale as FontScale)
       : "normal";
 
+  const normalizedQrOverlay =
+    typeof row.qr_overlay === "string" &&
+    VALID_QR_OVERLAYS.has(row.qr_overlay as QrOverlayType)
+      ? (row.qr_overlay as QrOverlayType)
+      : "none";
+
   return {
     id: row.id,
     mode: (row.mode as ProjectionMode) || "logo",
@@ -248,7 +262,7 @@ export function mapProjectionRowToSnapshot(
     custom_slides: parseCustomSlides(row.custom_slides),
     active_custom_slide_id: asOptionalTrimmedString(row.active_custom_slide_id),
     video_announcement: parseVideoAnnouncement(row.video_announcement),
-    qr_overlay: (row.qr_overlay as QrOverlayType) || "none",
+    qr_overlay: normalizedQrOverlay,
     font_scale: normalizedFontScale,
     queue: parsedQueue,
     revision: Number(row.revision) || 0,

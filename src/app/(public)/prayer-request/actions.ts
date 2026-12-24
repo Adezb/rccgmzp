@@ -104,13 +104,20 @@ export async function submitPrayerRequestAction(
   }
 
   // Graceful non-blocking notification dispatch: DB insert stays durable even if email fails.
-  await sendPrayerNotificationEmail({
-    requester_name: parsed.data.requester_name,
-    requester_email: parsed.data.requester_email,
-    requester_phone: parsed.data.requester_phone,
-    is_anonymous: parsed.data.is_anonymous,
-    request_body: parsed.data.request_body,
-  });
+  try {
+    await sendPrayerNotificationEmail({
+      requester_name: parsed.data.requester_name,
+      requester_email: parsed.data.requester_email,
+      requester_phone: parsed.data.requester_phone,
+      is_anonymous: parsed.data.is_anonymous,
+      request_body: parsed.data.request_body,
+    });
+  } catch (emailErr) {
+    console.error(
+      "[prayer-request] Notification email dispatch threw unexpectedly:",
+      emailErr instanceof Error ? emailErr.message : emailErr
+    );
+  }
 
   return {
     status: "success",

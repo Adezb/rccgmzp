@@ -82,6 +82,7 @@ const QR_SEQUENCE: ReadonlyArray<QrOverlayType> = [
   "hymns",
   "give",
   "testimonies",
+  "welcome",
 ];
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -1160,6 +1161,7 @@ export function PresenterConsoleClient({
                 { id: "hymns", label: "Hymns" },
                 { id: "give", label: "Give" },
                 { id: "testimonies", label: "Testimonies" },
+                { id: "welcome", label: "Welcome" },
               ] as ReadonlyArray<{ id: QrOverlayType; label: string }>
             ).map((qr) => (
               <button

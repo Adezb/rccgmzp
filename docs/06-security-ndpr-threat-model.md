@@ -7,7 +7,7 @@
 | **Spoofing** | Admin impersonation or forged session cookies | Supabase SSR Auth (`HttpOnly`, `SameSite=Lax`, `Secure` in prod) + `src/middleware.ts` verifying active `admin_profiles` record (`is_active = true`). |
 | **Tampering** | Malicious form payloads, oversized uploads, HTML injection | Strict Zod validation on all Server Actions; parameterized Supabase queries (no raw SQL strings); Storage MIME & size limits (`512 KB` WebP/JPEG, `25 MB` MP3); React escaping + CSP blocking inline scripts. |
 | **Repudiation** | Unaudited status changes or missing pastoral notifications | `created_at` / `updated_at` / `read_in_service_at` timestamps; `created_by` foreign key to `admin_profiles`; structured Resend delivery logs (without PII bodies). |
-| **Information Disclosure** | PostgREST querying `testimonies`, `prayer_requests`, `contact_messages`, or `admin_profiles` as `anon` | Explicit `REVOKE ALL` + zero `anon` `SELECT` on those 4 base tables; `REVOKE ALL ON SCHEMA private`; public testimonies exposed ONLY via `get_public_testimonies()` RPC masking `is_anonymous = true` as `'Anonymous Member'` and omitting email/phone; role-scoped RLS (`TO anon` vs `TO authenticated`). |
+| **Information Disclosure** | PostgREST querying `testimonies`, `prayer_requests`, `contact_messages`, `first_timers`, or `admin_profiles` as `anon` | Explicit `REVOKE ALL` + zero `anon` `SELECT` on those 5 base tables, plus zero `anon` `INSERT` on `first_timers` (`0010`); `REVOKE ALL ON SCHEMA private`; public testimonies exposed ONLY via `get_public_testimonies()` RPC masking `is_anonymous = true` as `'Anonymous Member'` and omitting email/phone; role-scoped RLS (`TO anon` vs `TO authenticated`); `submitFirstTimerAction` enforces honeypot, Zod, and `check_rate_limit` (`12` per `900s`) before writing via `service_role` with `entry_source = 'web_qr'`, `follow_up_status = 'new'`, `visit_date = Lagos today`, and admin fields `NULL`. |
 | **Denial of Service** | Public form spam flooding database & Resend quota | Hidden honeypot (`website_hp`, `tabindex="-1"`, `aria-hidden="true"`) + zero-cost PostgreSQL sliding-window rate limiter (`check_rate_limit` RPC via `private.rate_limits` with HMAC-SHA256 IP hashes). |
 | **Elevation of Privilege** | Non-admin authenticated user or `anon` calling admin RPCs/tables | `is_active_admin()` and `is_super_admin()` `EXECUTE` revoked from `PUBLIC` and `anon`; `admin_profiles` CRUD restricted to `is_super_admin()`; `check_rate_limit` restricted to `service_role`. |
 
@@ -15,7 +15,7 @@
 
 ## 2. Nigeria Data Protection Act (NDPA) / NDPR Privacy Controls
 
-1. **Data Minimization:** Contact email/phone are optional on Prayer Requests and Testimonies; IP addresses are never stored in plaintext—only irreversible HMAC-SHA256 digests (`RATE_LIMIT_SALT`) in `private.rate_limits` with automatic stale-window purging.
+1. **Data Minimization:** Contact email/phone are optional on Prayer Requests and Testimonies, and only `visit_type`, `full_name`, and `phone` are required on `/welcome`; IP addresses are never stored in plaintext—only irreversible HMAC-SHA256 digests (`RATE_LIMIT_SALT`) in `private.rate_limits` with automatic stale-window purging.
 2. **Explicit Consent Separation:** Testimonies collect two independent consent checkboxes:
    - `consent_read_in_service` (church pulpit reading only — may remain `consent_publish_online = false`).
    - `consent_publish_online` (public web display via `get_public_testimonies` only).

@@ -8,6 +8,7 @@ import { extractClientIpFromHeaders, hashClientIp } from "./rate-limit-helpers";
 export interface RateLimitResult {
   allowed: boolean;
   skipped: boolean;
+  misconfigured?: boolean;
 }
 
 function getConfiguredRateLimitSalt(): string | null {
@@ -26,7 +27,8 @@ function getConfiguredRateLimitSalt(): string | null {
 /**
  * Enforces sliding-window public submission rate limiting via PostgreSQL
  * `public.check_rate_limit(p_bucket, p_ip_hash, p_limit, p_window_seconds)`.
- * Gracefully skips when Supabase or `RATE_LIMIT_SALT` env vars are unconfigured.
+ * Fails closed in production if `RATE_LIMIT_SALT` is missing or placeholder;
+ * gracefully skips in non-production environments when unconfigured.
  */
 export async function enforcePublicRateLimit(
   bucket: string,
@@ -36,7 +38,17 @@ export async function enforcePublicRateLimit(
   const publicEnv = getSupabasePublicEnv();
   const salt = getConfiguredRateLimitSalt();
 
-  if (!publicEnv || !salt) {
+  if (!salt) {
+    if (process.env.NODE_ENV === "production") {
+      console.error(
+        "[rate-limit] RATE_LIMIT_SALT is missing or invalid in production; blocking unthrottled submission."
+      );
+      return { allowed: false, skipped: false, misconfigured: true };
+    }
+    return { allowed: true, skipped: true };
+  }
+
+  if (!publicEnv) {
     return { allowed: true, skipped: true };
   }
 

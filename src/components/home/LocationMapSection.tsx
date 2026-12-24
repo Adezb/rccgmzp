@@ -86,6 +86,9 @@ export function LocationMapSection() {
                 <span>Open Directions</span>
                 <ExternalLink aria-hidden="true" className="size-4" />
               </a>
+              <ButtonLink href="/welcome" variant="gold">
+                First-Time Visitor? Connect Here
+              </ButtonLink>
               <ButtonLink href="/contact" variant="secondary">
                 Contact Parish Office
               </ButtonLink>

@@ -140,11 +140,11 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
       );
 
       // Clear sermon caches and wait briefly so Next.js viewport Link prefetch finishes before clicking,
-      // verifying production prefetched navigation still warms mzp-pages-v3 via SW WARM_PAGE.
+      // verifying production prefetched navigation still warms mzp-pages-v4 via SW WARM_PAGE.
       await page.evaluate(async () => {
         await Promise.all([
-          caches.delete("mzp-pages-v3"),
-          caches.delete("mzp-rsc-v3"),
+          caches.delete("mzp-pages-v4"),
+          caches.delete("mzp-rsc-v4"),
         ]);
         window.localStorage.removeItem("mzp_recent_word_v1");
       });
@@ -168,7 +168,7 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
           async () =>
             page.evaluate(
               async ({ path, slug }) => {
-                const cache = await caches.open("mzp-pages-v3");
+                const cache = await caches.open("mzp-pages-v4");
                 const detailHit = await cache.match(path);
                 const rawHistory = window.localStorage.getItem(
                   "mzp_recent_word_v1"
@@ -188,13 +188,13 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
             ),
           {
             message:
-              "Expected SW to warm sermon detail HTML in mzp-pages-v3 before recording recent offline history",
+              "Expected SW to warm sermon detail HTML in mzp-pages-v4 before recording recent offline history",
             timeout: 20000,
           }
         )
         .toBe(true);
 
-      // Re-warm /sermons hub page so reloading /sermons offline after clearing mzp-pages-v3 above works reliably
+      // Re-warm /sermons hub page so reloading /sermons offline after clearing mzp-pages-v4 above works reliably
       await page.evaluate(async () => {
         const reg = await navigator.serviceWorker.ready;
         const worker = navigator.serviceWorker.controller ?? reg.active;
@@ -225,7 +225,7 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
       // 2. Navigate to /sermons offline, drop RSC cache to simulate empty router/RSC cache, and click RecentOfflineReadings link
       await page.goto("/sermons", { waitUntil: "domcontentloaded" });
       await page.evaluate(async () => {
-        await caches.delete("mzp-rsc-v3");
+        await caches.delete("mzp-rsc-v4");
       });
       const recentCard = page.getByTestId("recent-offline-readings");
       await expect(recentCard).toBeVisible({ timeout: 10000 });
@@ -256,6 +256,220 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
     } finally {
       await context.setOffline(false);
       await cleanupE2EData(adminClient);
+    }
+  });
+
+  test("Service Worker v3->v4 upgrade migrates v3-only sermons and warms /welcome on activation", async ({
+    page,
+    context,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "mobile-360",
+      "Run SW v3->v4 migration and warming E2E once on mobile-360"
+    );
+    test.setTimeout(90000);
+
+    const { adminClient } = createTestSupabaseClients();
+    const runTag = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const dailyTitle = `${E2E_PREFIX} Legacy v3 Reading ${runTag}`;
+    const dailySlug = `${E2E_SLUG_PREFIX}v3mig-${runTag}`;
+    let blockSw = true;
+
+    try {
+      await cleanupE2EData(adminClient);
+
+      const { data: dailySeg, error: segErr } = await adminClient
+        .from("word_segments")
+        .select("id")
+        .eq("slug", "daily-devotionals")
+        .single();
+      if (segErr || !dailySeg) throw segErr ?? new Error("Missing daily segment");
+
+      const { error: seedErr } = await adminClient.from("sermons").insert({
+        segment_id: dailySeg.id,
+        title: dailyTitle,
+        slug: dailySlug,
+        preacher: "Pastor",
+        sermon_date: "2099-01-03",
+        devotional_text:
+          "Legacy v3 cached reading that must survive v3->v4 SW activation.",
+        is_published: true,
+      });
+      if (seedErr) throw seedErr;
+
+      // 1. Seed a clean v3-only cache state before any v4 SW registers
+      await context.route("**/sw.js", (route) =>
+        blockSw ? route.abort() : route.continue()
+      );
+
+      await page.goto("/sermons", { waitUntil: "load" });
+
+      const seededV3 = await page.evaluate(
+        async ({ slug, title }) => {
+          await Promise.all([
+            caches.delete("mzp-pages-v4"),
+            caches.delete("mzp-static-v4"),
+            caches.delete("mzp-rsc-v4"),
+          ]);
+
+          const path = `/sermons/${slug}`;
+          const res = await fetch(path, { headers: { Accept: "text/html" } });
+          if (!res.ok) return { ok: false, assets: 0 };
+          const html = await res.clone().text();
+          const normalized = html.replace(/\\+\//g, "/");
+          const matches =
+            normalized.match(
+              /\/_next\/static\/(?:chunks|css)\/[^\s"'<>\\,;]+?\.(?:js|css)(?:\?[^\s"'<>\\,;]+)?/g
+            ) ?? [];
+          const assetUrls = Array.from(
+            new Set(matches.filter((u) => !u.endsWith(".map")))
+          );
+
+          const [p3, s3] = await Promise.all([
+            caches.open("mzp-pages-v3"),
+            caches.open("mzp-static-v3"),
+          ]);
+          await p3.put(path, res);
+          await Promise.all(
+            assetUrls.map(async (u) => {
+              const assetRes = await fetch(u);
+              if (assetRes.ok) {
+                await s3.put(u, assetRes);
+              }
+            })
+          );
+          window.localStorage.setItem(
+            "mzp_recent_word_v1",
+            JSON.stringify([
+              {
+                slug,
+                title,
+                segmentName: "Daily Devotionals",
+                sermonDate: "2099-01-03",
+              },
+            ])
+          );
+          return { ok: true, assets: assetUrls.length };
+        },
+        { slug: dailySlug, title: dailyTitle }
+      );
+      expect(seededV3.ok).toBe(true);
+
+      const preUpgradeState = await page.evaluate(async () => ({
+        hasV3Pages: await caches.has("mzp-pages-v3"),
+        hasV3Static: await caches.has("mzp-static-v3"),
+        hasV4Pages: await caches.has("mzp-pages-v4"),
+        hasController: Boolean(
+          "serviceWorker" in navigator && navigator.serviceWorker.controller
+        ),
+        flag: window.sessionStorage.getItem("mzp_sw_warmed_v4"),
+      }));
+      expect(preUpgradeState).toEqual({
+        hasV3Pages: true,
+        hasV3Static: true,
+        hasV4Pages: false,
+        hasController: false,
+        flag: null,
+      });
+
+      // 2. Release /sw.js and reload so real v4 activates, migrates v3 caches, and warms /welcome
+      blockSw = false;
+      await context.unroute("**/sw.js");
+      await page.reload({ waitUntil: "load" });
+      await page.waitForFunction(() =>
+        Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller)
+      );
+
+      await expect
+        .poll(
+          async () =>
+            page.evaluate(async ({ slug }) => {
+              const keys = await caches.keys();
+              const hasLegacyPages = keys.includes("mzp-pages-v3");
+              const hasLegacyStatic = keys.includes("mzp-static-v3");
+              const p4 = await caches.open("mzp-pages-v4");
+              const [migratedSermon, warmedWelcome, warmedSermons] =
+                await Promise.all([
+                  p4.match(`/sermons/${slug}`),
+                  p4.match("/welcome"),
+                  p4.match("/sermons"),
+                ]);
+              const flag = window.sessionStorage.getItem("mzp_sw_warmed_v4");
+              return {
+                hasLegacyPages,
+                hasLegacyStatic,
+                hasMigratedSermon: Boolean(migratedSermon),
+                hasWelcome: Boolean(warmedWelcome),
+                hasSermons: Boolean(warmedSermons),
+                flag,
+              };
+            }, { slug: dailySlug }),
+          {
+            message:
+              "Expected v4 activation to migrate v3 sermon into mzp-pages-v4, delete mzp-pages-v3/static-v3, warm /welcome, and set mzp_sw_warmed_v4",
+            timeout: 30000,
+          }
+        )
+        .toEqual({
+          hasLegacyPages: false,
+          hasLegacyStatic: false,
+          hasMigratedSermon: true,
+          hasWelcome: true,
+          hasSermons: true,
+          flag: "1",
+        });
+
+      const warmDonePayload = await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.ready;
+        const worker = navigator.serviceWorker.controller ?? reg.active;
+        if (!worker) return null;
+        return new Promise<Record<string, unknown> | null>((resolve) => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = (event) => {
+            channel.port1.close();
+            resolve((event.data as Record<string, unknown>) ?? null);
+          };
+          worker.postMessage(
+            { type: "WARM_CORE_ASSETS", routes: ["/welcome"] },
+            [channel.port2]
+          );
+        });
+      });
+      expect(warmDonePayload).toMatchObject({
+        type: "WARM_CORE_ASSETS_DONE",
+        cacheVersion: "v4",
+        ok: true,
+      });
+
+      // 3. Clear browser HTTP cache, go offline, and verify /sermons RecentOfflineReadings AND migrated /sermons/<slug> AND /welcome work purely from SW v4 caches
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Network.clearBrowserCache");
+      await cdp.detach().catch(() => undefined);
+
+      await context.setOffline(true);
+
+      await page.goto("/sermons", { waitUntil: "domcontentloaded" });
+      const recentCard = page.getByTestId("recent-offline-readings");
+      await expect(recentCard).toBeVisible({ timeout: 10000 });
+      await expect(recentCard).toContainText(dailyTitle);
+
+      await page.goto(`/sermons/${dailySlug}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(
+        page.getByRole("heading", { level: 1, name: dailyTitle })
+      ).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText("Reading Offline")).toBeVisible();
+
+      await page.goto("/welcome", { waitUntil: "domcontentloaded" });
+      await expect(
+        page.getByRole("heading", { name: /You are welcome in Jesus Name/i })
+      ).toBeVisible({ timeout: 10000 });
+    } finally {
+      blockSw = false;
+      await context.unroute("**/sw.js").catch(() => undefined);
+      await context.setOffline(false);
+      await adminClient.from("sermons").delete().eq("slug", dailySlug);
     }
   });
 

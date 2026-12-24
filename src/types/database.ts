@@ -136,6 +136,101 @@ export type Database = {
           },
         ];
       };
+      first_timers: {
+        Row: {
+          age_group: string | null;
+          birth_day: number | null;
+          birth_month: number | null;
+          born_again_when: string | null;
+          born_again_where: string | null;
+          contacted_at: string | null;
+          created_at: string;
+          email: string | null;
+          entry_source: string;
+          follow_up_notes: string | null;
+          follow_up_status: string;
+          full_name: string;
+          handled_by: string | null;
+          home_address: string | null;
+          id: string;
+          is_born_again: boolean | null;
+          marital_status: string | null;
+          nearest_bus_stop: string | null;
+          needs_counseling: boolean;
+          occupation: string | null;
+          phone: string;
+          time_available_at_home: string | null;
+          title: string | null;
+          updated_at: string;
+          visit_date: string;
+          visit_type: string;
+        };
+        Insert: {
+          age_group?: string | null;
+          birth_day?: number | null;
+          birth_month?: number | null;
+          born_again_when?: string | null;
+          born_again_where?: string | null;
+          contacted_at?: string | null;
+          created_at?: string;
+          email?: string | null;
+          entry_source?: string;
+          follow_up_notes?: string | null;
+          follow_up_status?: string;
+          full_name: string;
+          handled_by?: string | null;
+          home_address?: string | null;
+          id?: string;
+          is_born_again?: boolean | null;
+          marital_status?: string | null;
+          nearest_bus_stop?: string | null;
+          needs_counseling?: boolean;
+          occupation?: string | null;
+          phone: string;
+          time_available_at_home?: string | null;
+          title?: string | null;
+          updated_at?: string;
+          visit_date?: string;
+          visit_type: string;
+        };
+        Update: {
+          age_group?: string | null;
+          birth_day?: number | null;
+          birth_month?: number | null;
+          born_again_when?: string | null;
+          born_again_where?: string | null;
+          contacted_at?: string | null;
+          created_at?: string;
+          email?: string | null;
+          entry_source?: string;
+          follow_up_notes?: string | null;
+          follow_up_status?: string;
+          full_name?: string;
+          handled_by?: string | null;
+          home_address?: string | null;
+          id?: string;
+          is_born_again?: boolean | null;
+          marital_status?: string | null;
+          nearest_bus_stop?: string | null;
+          needs_counseling?: boolean;
+          occupation?: string | null;
+          phone?: string;
+          time_available_at_home?: string | null;
+          title?: string | null;
+          updated_at?: string;
+          visit_date?: string;
+          visit_type?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "first_timers_handled_by_fkey";
+            columns: ["handled_by"];
+            isOneToOne: false;
+            referencedRelation: "admin_profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       gallery_items: {
         Row: {
           caption: string | null;
@@ -760,6 +855,10 @@ export type PushNotificationLog = Tables<"push_notification_logs">;
 export type PushNotificationLogWithAdmin = PushNotificationLog & {
   admin_profiles: Pick<AdminProfile, "full_name"> | null;
 };
+export type FirstTimer = Tables<"first_timers">;
+export type FirstTimerWithHandler = FirstTimer & {
+  admin_profiles: Pick<AdminProfile, "full_name"> | null;
+};
 
 export interface HymnStanza {
   number: number;
@@ -792,7 +891,7 @@ export type SlideType =
   | "custom"
   | "video"
   | "anthem";
-export type QrOverlayType = "none" | "hymns" | "give" | "testimonies";
+export type QrOverlayType = "none" | "hymns" | "give" | "testimonies" | "welcome";
 export type FontScale = "normal" | "large" | "xlarge" | "xxlarge";
 
 export type CustomSlideChromeStyle =

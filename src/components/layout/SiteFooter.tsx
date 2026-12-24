@@ -12,6 +12,7 @@ const FOOTER_LINKS = [
   { href: "/events", label: "Events" },
   { href: "/testimonies", label: "Testimonies" },
   { href: "/give", label: "Online Giving" },
+  { href: "/welcome", label: "First-Time Visitor? Connect Here" },
   { href: "/prayer-request", label: "Prayer Request" },
   { href: "/contact", label: "Contact" },
 ] as const;

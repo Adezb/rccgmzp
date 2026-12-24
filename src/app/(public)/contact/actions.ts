@@ -102,13 +102,21 @@ export async function submitContactMessageAction(
     };
   }
 
-  await sendContactNotificationEmail({
-    sender_name: parsed.data.sender_name,
-    sender_email: parsed.data.sender_email,
-    sender_phone: parsed.data.sender_phone,
-    subject: parsed.data.subject,
-    message_body: parsed.data.message_body,
-  });
+  // Graceful non-blocking notification dispatch: DB insert stays durable even if email fails.
+  try {
+    await sendContactNotificationEmail({
+      sender_name: parsed.data.sender_name,
+      sender_email: parsed.data.sender_email,
+      sender_phone: parsed.data.sender_phone,
+      subject: parsed.data.subject,
+      message_body: parsed.data.message_body,
+    });
+  } catch (emailErr) {
+    console.error(
+      "[contact] Notification email dispatch threw unexpectedly:",
+      emailErr instanceof Error ? emailErr.message : emailErr
+    );
+  }
 
   return {
     status: "success",

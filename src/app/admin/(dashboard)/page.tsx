@@ -21,6 +21,8 @@ export default async function AdminDashboardPage() {
     pendingTestimoniesRes,
     newPrayerRes,
     newContactRes,
+    newFirstTimersRes,
+    firstTimersCounselingRes,
     hymnsTotalRes,
     hymnsBilingualRes,
     projectionRes,
@@ -41,6 +43,15 @@ export default async function AdminDashboardPage() {
       .from("contact_messages")
       .select("id", { count: "exact", head: true })
       .eq("status", "new"),
+    supabase
+      .from("first_timers")
+      .select("id", { count: "exact", head: true })
+      .eq("follow_up_status", "new"),
+    supabase
+      .from("first_timers")
+      .select("id", { count: "exact", head: true })
+      .eq("needs_counseling", true)
+      .neq("follow_up_status", "integrated"),
     supabase.from("hymns").select("id", { count: "exact", head: true }),
     supabase
       .from("hymns")
@@ -58,6 +69,16 @@ export default async function AdminDashboardPage() {
   ]);
 
   const pushConfigured = getOneSignalServerStatus().configured;
+  const newFirstTimersCount =
+    newFirstTimersRes.error || newFirstTimersRes.count === null
+      ? null
+      : newFirstTimersRes.count;
+  const activeCounselingCount =
+    firstTimersCounselingRes.error || firstTimersCounselingRes.count === null
+      ? null
+      : firstTimersCounselingRes.count;
+  const hasFirstTimerCountError =
+    newFirstTimersCount === null || activeCounselingCount === null;
 
   const snapshot = mapProjectionRowToSnapshot(
     (projectionRes.data as LiveProjectionStateRow | null) ?? null
@@ -132,6 +153,15 @@ export default async function AdminDashboardPage() {
       note: "Respond to parish enquiries & ministry interest",
     },
     {
+      title: "New First-Timers",
+      count: newFirstTimersCount === null ? "—" : newFirstTimersCount,
+      href: "/admin/first-timers",
+      note:
+        newFirstTimersCount === null
+          ? "First-timer count unavailable — open registry to verify pending cards"
+          : "Follow up on digital QR & physical welcome cards",
+    },
+    {
       title: "Push Alerts",
       count: pushSentRes.count ?? 0,
       href: "/admin/notifications",
@@ -151,6 +181,24 @@ export default async function AdminDashboardPage() {
           Welcome, {admin.full_name}. Select a parish workspace below.
         </p>
       </div>
+
+      {hasFirstTimerCountError ? (
+        <div
+          role="alert"
+          data-testid="dashboard-first-timers-count-error"
+          className="rounded-xl border border-[#8b1e2d]/30 bg-[#8b1e2d]/10 px-4 py-3 text-sm font-medium text-[#721623]"
+        >
+          Some first-timer follow-up totals could not be loaded and are marked
+          with &ldquo;&mdash;&rdquo;; displayed totals are unavailable until
+          reloaded.{" "}
+          <Link
+            href="/admin/first-timers"
+            className="font-bold underline underline-offset-4"
+          >
+            Open First-Timers
+          </Link>
+        </div>
+      ) : null}
 
       {activeVideo && videoMb ? (
         <div
@@ -205,6 +253,18 @@ export default async function AdminDashboardPage() {
                     }`}
                   >
                     {videoMb} MB video pending cleanup
+                  </span>
+                ) : null}
+                {card.title === "New First-Timers" &&
+                activeCounselingCount === null ? (
+                  <span className="rounded-full bg-[#f3e4b2] px-2.5 py-0.5 text-[11px] font-bold text-[#5c4302]">
+                    Counseling count unavailable
+                  </span>
+                ) : card.title === "New First-Timers" &&
+                  activeCounselingCount !== null &&
+                  activeCounselingCount > 0 ? (
+                  <span className="rounded-full bg-[#8b1e2d] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                    {activeCounselingCount} Needs Counseling
                   </span>
                 ) : null}
               </div>

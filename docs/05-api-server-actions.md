@@ -18,6 +18,7 @@
 | `/events` | Dynamic RSC | Upcoming / Past filter tabs (`Africa/Lagos`), search, optional program `theme`, flyers |
 | `/testimonies` | Dynamic RSC + Client Form | Public feed via `supabase.rpc('get_public_testimonies', ...)` + no-login testimony submission Server Action |
 | `/prayer-request` | Client Form + Server Action | Confidential prayer request submission + Resend notification (`prayer@rccgmzp.com`) |
+| `/welcome` | Client Form + Server Action | Digital First-Timer & New Convert welcome card (matching paper card) + automated Resend welcome email & pastoral alert |
 | `/contact` | Client Form + Server Action | Contact submission + Resend notification (`info@rccgmzp.com`) + parish info |
 
 ### Admin & API Routes
@@ -32,6 +33,7 @@
 | `/admin/gallery` | `super_admin` / `editor` | Gallery upload (`<= 400 KB` target WebP / `<= 512 KB` WebP or JPEG) & ordering |
 | `/admin/testimonies` | `super_admin` / `editor` | Moderation queue, client-side `@react-pdf/renderer` `pdf().toBlob()` A4 Pulpit PDF export (unread-all OR checkbox-selected), batch **"Mark Read in Service"** |
 | `/admin/inbox` | `super_admin` / `editor` | Confidential Prayer Requests & Contact Messages tabs |
+| `/admin/first-timers` | `super_admin` / `editor` | Evangelism & Follow-Up console (status transitions, counseling/birthday filters, 1-tap WhatsApp & `tel:`, follow-up notes, Paper Card entry modal) |
 | `/admin/notifications` | `super_admin` / `editor` | OneSignal push broadcast composer, presets & immutable WAT delivery history |
 | `GET /api/health` | Public | Readiness check returning `{ status: "ok", timestamp, env }` |
 | `GET /api/hymns/version` | Public (Edge CDN) | Catalog version check (`count` + `maxUpdatedAt` + `ETag`, invalidated via `revalidateTag("hymns")`) |
@@ -96,6 +98,11 @@ export type ActionResult<T = void> =
    - Zod fields: `sender_name` (min 2, max 120), `sender_email` (required email), `sender_phone` (optional), `subject` (min 3, max 150), `message_body` (min 10, max 4000), `website_hp` (empty).
    - Rate limit bucket: `'contact'`, limit `5` per `900` seconds.
    - Plain `.insert({ ..., status: 'new' })` + Resend email to `INFO_INBOX_EMAIL` (`info@rccgmzp.com`).
+4. **`submitFirstTimerAction` (`src/app/(public)/welcome/actions.ts`)**
+   - Zod fields (`publicFirstTimerSchema`): required `visit_type` (`first_timer | new_convert | both`), `full_name` (2–120), `phone` (7–30, >= 7 digits); optional `title`, `email`, paired `birth_month`/`birth_day` (valid calendar days), `age_group`, `marital_status`, `occupation`, `home_address`, `nearest_bus_stop`, `time_available_at_home`, `needs_counseling`, `is_born_again`, progressive `born_again_when`/`born_again_where` (stripped to `null` if `is_born_again !== true`), `website_hp` (empty).
+   - Rate limit bucket: `'first_timer'`, limit `12` per `900` seconds (sanctuary Wi-Fi safe).
+   - Direct `anon` table privileges on `public.first_timers` are revoked (`0010`); validated, rate-limited `/welcome` writes execute server-side via `service_role` omitting `visit_date` (uses PostgreSQL `Africa/Lagos` date default) and pinning `entry_source = 'web_qr'`, `follow_up_status = 'new'`, and admin fields `NULL`.
+   - Non-blocking Resend notifications (`RESEND_REQUEST_TIMEOUT_MS = 5000` `AbortController` timeout): card confirmation always succeeds when DB write succeeds, and `emailSent` reflects whether the visitor welcome email actually dispatched.
 
 ### 3.2 Zero-Cost Postgres Rate Limiting Helper (`src/lib/security/rate-limit.ts`)
 - Extracts client IP from `x-forwarded-for` (first hop) or `x-real-ip` in Next.js `headers()`.

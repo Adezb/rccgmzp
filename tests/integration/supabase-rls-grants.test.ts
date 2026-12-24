@@ -1,10 +1,19 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+import { isIP } from "node:net";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   cleanupE2EData,
   createTestSupabaseClients,
   E2E_PREFIX,
   E2E_SLUG_PREFIX,
 } from "../helpers/load-env";
+
+let mockRateLimitIp = "198.51.100.1";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-real-ip": mockRateLimitIp }),
+}));
 
 describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pealdguwxukufodoupbp)", () => {
   const { url, anonClient, adminClient } = createTestSupabaseClients();
@@ -797,4 +806,238 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
     expect(manualWithSourceId.error?.code).toBe("23514");
     expect(sermonWithoutSourceId.error?.code).toBe("23514");
   });
+
+  it("revokes ALL anon DML on first_timers (0010), enforces check_rate_limit(12/900s), and allows 'welcome' qr_overlay", async () => {
+    // Seed a dedicated test-owned row so UPDATE/DELETE probes stay strictly scoped even on shared databases
+    const ownedGuestName = `${E2E_PREFIX} Owned Probe Guest ${Date.now()}`;
+    const { data: ownedRow, error: ownedErr } = await adminClient
+      .from("first_timers")
+      .insert({
+        visit_type: "first_timer",
+        full_name: ownedGuestName,
+        phone: "08031230099",
+        entry_source: "paper_card",
+        follow_up_status: "new",
+      })
+      .select("id")
+      .single();
+    expect(ownedErr).toBeNull();
+    expect(ownedRow).not.toBeNull();
+    const ownedRowId = ownedRow!.id;
+
+    try {
+      // 1. Anon SELECT, plain INSERT, chained INSERT...SELECT, scoped UPDATE, scoped DELETE MUST all fail with 42501
+      const [
+        anonSelect,
+        anonPlainInsert,
+        anonChainedInsert,
+        anonUpdate,
+        anonDelete,
+        anonRateLimitRpc,
+      ] = await Promise.all([
+        anonClient.from("first_timers").select("*").limit(1),
+        anonClient.from("first_timers").insert({
+          visit_type: "both",
+          full_name: `${E2E_PREFIX} Anon Direct Blocked Guest`,
+          phone: "08039990001",
+          entry_source: "web_qr",
+          follow_up_status: "new",
+        }),
+        anonClient
+          .from("first_timers")
+          .insert({
+            visit_type: "first_timer",
+            full_name: `${E2E_PREFIX} Chained Blocked Guest`,
+            phone: "08031234567",
+            entry_source: "web_qr",
+            follow_up_status: "new",
+          })
+          .select(),
+        anonClient
+          .from("first_timers")
+          .update({ follow_up_status: "contacted" })
+          .eq("id", ownedRowId),
+        anonClient.from("first_timers").delete().eq("id", ownedRowId),
+        anonClient.rpc("check_rate_limit", {
+          p_bucket: "first_timer",
+          p_ip_hash: "anon-blocked-test",
+          p_limit: 12,
+          p_window_seconds: 900,
+        }),
+      ]);
+
+      expect(anonSelect.error?.code).toBe("42501");
+      expect(anonPlainInsert.error?.code).toBe("42501");
+      expect(anonChainedInsert.error?.code).toBe("42501");
+      expect(anonUpdate.error?.code).toBe("42501");
+      expect(anonDelete.error?.code).toBe("42501");
+      expect(anonRateLimitRpc.error?.code).toBe("42501");
+
+      // 2. Birthday calendar CHECK constraint still enforced even for service_role writes
+      const invalidBirthday = await adminClient.from("first_timers").insert({
+        visit_type: "first_timer",
+        full_name: `${E2E_PREFIX} Bad Birthday`,
+        phone: "08031234567",
+        birth_month: 2,
+        birth_day: 30,
+      });
+      expect(invalidBirthday.error?.code).toBe("23514");
+
+      // 3. Valid server-side service_role insert succeeds cleanly
+      const guestName = `${E2E_PREFIX} Valid Welcome Guest`;
+      try {
+        const validInsert = await adminClient
+          .from("first_timers")
+          .insert({
+            visit_type: "both",
+            full_name: guestName,
+            phone: "08039990001",
+            needs_counseling: true,
+            entry_source: "web_qr",
+            follow_up_status: "new",
+            follow_up_notes: null,
+            handled_by: null,
+            contacted_at: null,
+          })
+          .select("id, contacted_at")
+          .single();
+        expect(validInsert.error).toBeNull();
+        expect(validInsert.data?.contacted_at).toBeNull();
+
+        const guestId = validInsert.data!.id;
+
+        // Verify atomic BEFORE UPDATE trigger trg_first_timers_contacted_at (migration 0012):
+        // 'new' -> 'contacted' stamps contacted_at automatically via COALESCE(OLD, NEW, now()),
+        // and subsequent updates preserve the original contacted_at even if a sentinel is passed.
+        const { data: firstContactRow, error: firstContactErr } =
+          await adminClient
+            .from("first_timers")
+            .update({ follow_up_status: "contacted" })
+            .eq("id", guestId)
+            .select("contacted_at")
+            .single();
+        expect(firstContactErr).toBeNull();
+        expect(typeof firstContactRow?.contacted_at).toBe("string");
+        const initialContactedAt = firstContactRow!.contacted_at!;
+
+        const { data: integratedRow, error: integratedErr } = await adminClient
+          .from("first_timers")
+          .update({
+            follow_up_status: "integrated",
+            contacted_at: "2000-01-01T00:00:00.000Z",
+          })
+          .eq("id", guestId)
+          .select("contacted_at")
+          .single();
+        expect(integratedErr).toBeNull();
+        expect(integratedRow?.contacted_at).toBe(initialContactedAt);
+
+        const { data: revertedRow, error: revertedErr } = await adminClient
+          .from("first_timers")
+          .update({ follow_up_status: "new" })
+          .eq("id", guestId)
+          .select("contacted_at")
+          .single();
+        expect(revertedErr).toBeNull();
+        expect(revertedRow?.contacted_at).toBe(initialContactedAt);
+
+        // 4. Verify live enforcePublicRateLimit("first_timer", 12, 900) helper against migrated DB
+        const { enforcePublicRateLimit } = await import(
+          "@/lib/security/rate-limit"
+        );
+        const prevSalt = process.env.RATE_LIMIT_SALT;
+        const needsTempSalt =
+          !prevSalt ||
+          prevSalt.trim().length < 16 ||
+          prevSalt.trim().startsWith("your-") ||
+          prevSalt.trim().includes("replace-with-");
+        if (needsTempSalt) {
+          process.env.RATE_LIMIT_SALT =
+            "vitest-rate-limit-salt-pealdguwxukufodoupbp";
+        }
+        const randBytes = randomBytes(8);
+        const hextet = (offset: number) =>
+          randBytes.readUInt16BE(offset).toString(16).padStart(4, "0");
+        mockRateLimitIp = `2001:db8:cafe:0:${hextet(0)}:${hextet(2)}:${hextet(4)}:${hextet(6)}`;
+        expect(isIP(mockRateLimitIp)).toBe(6);
+
+        try {
+          for (let i = 1; i <= 12; i += 1) {
+            const rateRes = await enforcePublicRateLimit("first_timer", 12, 900);
+            expect(rateRes).toEqual({ allowed: true, skipped: false });
+          }
+          const blockedRateRes = await enforcePublicRateLimit(
+            "first_timer",
+            12,
+            900
+          );
+          expect(blockedRateRes).toEqual({ allowed: false, skipped: false });
+        } finally {
+          if (needsTempSalt) {
+            if (prevSalt === undefined) {
+              delete process.env.RATE_LIMIT_SALT;
+            } else {
+              process.env.RATE_LIMIT_SALT = prevSalt;
+            }
+          }
+        }
+
+        // 5. Verify live_projection_state accepts qr_overlay = 'welcome' and restores original row cleanly
+        let origQrOverlay: string | null = null;
+        let probeRevision: number | null = null;
+        let updatedProj: { qr_overlay: string; revision: number } | null = null;
+        const maxCasAttempts = 3;
+
+        try {
+          for (let attempt = 0; attempt < maxCasAttempts; attempt += 1) {
+            const { data: currentProj, error: currentProjErr } =
+              await adminClient
+                .from("live_projection_state")
+                .select("qr_overlay, revision")
+                .eq("id", 1)
+                .single();
+            expect(currentProjErr).toBeNull();
+            expect(currentProj).not.toBeNull();
+
+            const expectedRevision = Number(currentProj!.revision);
+            const nextRevision = expectedRevision + 1;
+            const { data: casUpdated, error: projErr } = await adminClient
+              .from("live_projection_state")
+              .update({ qr_overlay: "welcome", revision: nextRevision })
+              .eq("id", 1)
+              .eq("revision", expectedRevision)
+              .select("qr_overlay, revision")
+              .maybeSingle();
+            expect(projErr).toBeNull();
+
+            if (casUpdated) {
+              origQrOverlay = currentProj!.qr_overlay;
+              probeRevision = Number(casUpdated.revision);
+              updatedProj = casUpdated;
+              break;
+            }
+          }
+
+          expect(updatedProj).not.toBeNull();
+          expect(updatedProj!.qr_overlay).toBe("welcome");
+          expect(Number(updatedProj!.revision)).toBe(probeRevision);
+        } finally {
+          if (origQrOverlay !== null && probeRevision !== null) {
+            await adminClient
+              .from("live_projection_state")
+              .update({
+                qr_overlay: origQrOverlay,
+                revision: probeRevision + 1,
+              })
+              .eq("id", 1)
+              .eq("revision", probeRevision);
+          }
+        }
+      } finally {
+        await adminClient.from("first_timers").delete().eq("full_name", guestName);
+      }
+    } finally {
+      await adminClient.from("first_timers").delete().eq("id", ownedRowId);
+    }
+  }, 20000);
 });

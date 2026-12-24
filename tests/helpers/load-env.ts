@@ -93,44 +93,88 @@ export async function cleanupE2EData(
   const slugPattern = `${E2E_SLUG_PREFIX}%`;
 
   // Delete sermons before word_segments because sermons.segment_id uses ON DELETE RESTRICT
-  await adminClient
+  const { error: sermonsError } = await adminClient
     .from("sermons")
     .delete()
     .or(`title.like.${tagPattern},slug.like.${slugPattern}`);
+  if (sermonsError) {
+    throw new Error(`cleanupE2EData failed for sermons: ${sermonsError.message}`);
+  }
 
-  await Promise.all([
-    adminClient
-      .from("word_segments")
-      .delete()
-      .eq("is_system", false)
-      .or(`name.like.${tagPattern},slug.like.${slugPattern}`),
-    adminClient
-      .from("testimonies")
-      .delete()
-      .or(`title.like.${tagPattern},author_name.like.${tagPattern},body.like.${tagPattern}`),
-    adminClient
-      .from("prayer_requests")
-      .delete()
-      .or(`request_body.like.${tagPattern},requester_name.like.${tagPattern}`),
-    adminClient
-      .from("contact_messages")
-      .delete()
-      .or(`subject.like.${tagPattern},sender_name.like.${tagPattern},message_body.like.${tagPattern}`),
-    adminClient
-      .from("events")
-      .delete()
-      .or(`title.like.${tagPattern},slug.like.${slugPattern},theme.like.${tagPattern}`),
-    adminClient
-      .from("gallery_items")
-      .delete()
-      .like("title", tagPattern),
-    adminClient
-      .from("hymns")
-      .delete()
-      .like("title_en", tagPattern),
-    adminClient
-      .from("push_notification_logs")
-      .delete()
-      .like("title", tagPattern),
-  ]);
+  const cleanupTargets = [
+    [
+      "word_segments",
+      adminClient
+        .from("word_segments")
+        .delete()
+        .eq("is_system", false)
+        .or(`name.like.${tagPattern},slug.like.${slugPattern}`),
+    ],
+    [
+      "testimonies",
+      adminClient
+        .from("testimonies")
+        .delete()
+        .or(`title.like.${tagPattern},author_name.like.${tagPattern},body.like.${tagPattern}`),
+    ],
+    [
+      "prayer_requests",
+      adminClient
+        .from("prayer_requests")
+        .delete()
+        .or(`request_body.like.${tagPattern},requester_name.like.${tagPattern}`),
+    ],
+    [
+      "contact_messages",
+      adminClient
+        .from("contact_messages")
+        .delete()
+        .or(`subject.like.${tagPattern},sender_name.like.${tagPattern},message_body.like.${tagPattern}`),
+    ],
+    [
+      "events",
+      adminClient
+        .from("events")
+        .delete()
+        .or(`title.like.${tagPattern},slug.like.${slugPattern},theme.like.${tagPattern}`),
+    ],
+    [
+      "gallery_items",
+      adminClient.from("gallery_items").delete().like("title", tagPattern),
+    ],
+    [
+      "hymns",
+      adminClient.from("hymns").delete().like("title_en", tagPattern),
+    ],
+    [
+      "push_notification_logs",
+      adminClient
+        .from("push_notification_logs")
+        .delete()
+        .like("title", tagPattern),
+    ],
+    [
+      "first_timers",
+      adminClient
+        .from("first_timers")
+        .delete()
+        .or(`full_name.like.${tagPattern},follow_up_notes.like.${tagPattern}`),
+    ],
+  ] as const;
+
+  const settled = await Promise.all(
+    cleanupTargets.map(async ([table, query]) => ({
+      table,
+      result: await query,
+    }))
+  );
+  const cleanupErrors = settled
+    .filter(({ result }) => Boolean(result.error))
+    .map(
+      ({ table, result }) =>
+        `${table}: ${result.error?.message ?? "unknown error"}`
+    );
+  if (cleanupErrors.length > 0) {
+    throw new Error(`cleanupE2EData failed (${cleanupErrors.join("; ")})`);
+  }
 }

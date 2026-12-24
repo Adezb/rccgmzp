@@ -41,7 +41,13 @@ export const SLIDE_TYPES = [
   "video",
   "anthem",
 ] as const;
-export const QR_OVERLAYS = ["none", "hymns", "give", "testimonies"] as const;
+export const QR_OVERLAYS = [
+  "none",
+  "hymns",
+  "give",
+  "testimonies",
+  "welcome",
+] as const;
 export const FONT_SCALES = ["normal", "large", "xlarge", "xxlarge"] as const;
 
 export const CUSTOM_SLIDE_CHROME_STYLES = [

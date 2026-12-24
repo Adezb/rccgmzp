@@ -150,6 +150,14 @@ export function getPrevSlidePosition(
   return { slide_type: "stanza", stanza_index: safeIndex - 1 };
 }
 
+export interface QrOverlayTarget {
+  url: string;
+  caption: string;
+  badge?: string;
+  heading?: string;
+  subtitle?: string;
+}
+
 /**
  * Resolves the QR target URL and short label (context-aware for active hymns per Refinement 5).
  */
@@ -159,7 +167,7 @@ export function resolveQrOverlayTarget(options: {
   activeHymnNumber: number | null;
   slideType?: SlideType;
   siteUrl?: string;
-}): { url: string; caption: string } | null {
+}): QrOverlayTarget | null {
   if (options.qrOverlay === "none" || options.mode === "blank") {
     return null;
   }
@@ -192,6 +200,16 @@ export function resolveQrOverlayTarget(options: {
     return {
       url: `${baseUrl}/give`,
       caption: "Scan to Give",
+    };
+  }
+
+  if (options.qrOverlay === "welcome") {
+    return {
+      url: `${baseUrl}/welcome`,
+      caption: "Welcome! Scan to Connect",
+      badge: "FIRST TIMERS",
+      heading: "Welcome! Scan to Connect",
+      subtitle: "Digital First-Timer & New Convert Card",
     };
   }
 

@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 
-const WARMED_SESSION_KEY = "mzp_sw_warmed_v3";
+const EXPECTED_SW_CACHE_VERSION = "v4";
+const WARMED_SESSION_KEY = "mzp_sw_warmed_v4";
 const CORE_WARM_ROUTES = [
   "/",
   "/about",
@@ -12,6 +13,7 @@ const CORE_WARM_ROUTES = [
   "/hymns",
   "/contact",
   "/prayer-request",
+  "/welcome",
 ] as const;
 
 type NetworkInfo = { saveData?: boolean };
@@ -33,6 +35,23 @@ export function ServiceWorkerRegistrar() {
     let idleHandle: number | null = null;
     let timeoutHandle: number | null = null;
     let loadHandler: (() => void) | null = null;
+    let controllerChangeHandler: (() => void) | null = null;
+    let swMessageHandler: ((event: MessageEvent) => void) | null = null;
+    let currentRegistration: ServiceWorkerRegistration | null = null;
+    let warmedWorker: ServiceWorker | null = null;
+    let inFlightWorker: ServiceWorker | null = null;
+
+    function announceClientVersion(worker: ServiceWorker | null | undefined) {
+      if (!worker || cancelled) return;
+      try {
+        worker.postMessage({
+          type: "CLIENT_VERSION_HELLO",
+          cacheVersion: EXPECTED_SW_CACHE_VERSION,
+        });
+      } catch {
+        // Ignore postMessage failure if worker is transitioning.
+      }
+    }
 
     async function runIdleWarming(registration: ServiceWorkerRegistration) {
       if (cancelled) return;
@@ -56,15 +75,33 @@ export function ServiceWorkerRegistrar() {
       if (cancelled) return;
 
       const targetWorker =
-        readyReg.active ?? navigator.serviceWorker.controller;
-      if (!targetWorker) return;
+        navigator.serviceWorker.controller ?? readyReg.active;
+      if (
+        !targetWorker ||
+        targetWorker === warmedWorker ||
+        targetWorker === inFlightWorker
+      ) {
+        return;
+      }
 
+      inFlightWorker = targetWorker;
       try {
         const channel = new MessageChannel();
         channel.port1.onmessage = (
-          event: MessageEvent<{ type?: string; ok?: boolean }>
+          event: MessageEvent<{
+            type?: string;
+            ok?: boolean;
+            cacheVersion?: string;
+          }>
         ) => {
-          if (event.data?.ok !== false) {
+          if (inFlightWorker === targetWorker) {
+            inFlightWorker = null;
+          }
+          if (
+            event.data?.ok !== false &&
+            event.data?.cacheVersion === EXPECTED_SW_CACHE_VERSION
+          ) {
+            warmedWorker = targetWorker;
             try {
               window.sessionStorage.setItem(WARMED_SESSION_KEY, "1");
             } catch {
@@ -74,12 +111,20 @@ export function ServiceWorkerRegistrar() {
           channel.port1.close();
         };
         targetWorker.postMessage(
-          { type: "WARM_CORE_ASSETS", routes: Array.from(CORE_WARM_ROUTES) },
+          {
+            type: "WARM_CORE_ASSETS",
+            clientVersion: EXPECTED_SW_CACHE_VERSION,
+            routes: Array.from(CORE_WARM_ROUTES),
+          },
           [channel.port2]
         );
       } catch {
+        if (inFlightWorker === targetWorker) {
+          inFlightWorker = null;
+        }
         targetWorker.postMessage({
           type: "WARM_CORE_ASSETS",
+          clientVersion: EXPECTED_SW_CACHE_VERSION,
           routes: Array.from(CORE_WARM_ROUTES),
         });
       }
@@ -119,11 +164,52 @@ export function ServiceWorkerRegistrar() {
 
     async function register() {
       try {
+        controllerChangeHandler = () => {
+          if (cancelled) return;
+          announceClientVersion(
+            navigator.serviceWorker.controller ?? currentRegistration?.active
+          );
+          if (currentRegistration) {
+            void runIdleWarming(currentRegistration);
+          } else {
+            void navigator.serviceWorker.ready
+              .then((readyReg) => runIdleWarming(readyReg))
+              .catch(() => undefined);
+          }
+        };
+        navigator.serviceWorker.addEventListener(
+          "controllerchange",
+          controllerChangeHandler
+        );
+
+        swMessageHandler = (event: MessageEvent<{ type?: string }>) => {
+          if (cancelled) return;
+          if (event.data?.type === "REQUEST_CLIENT_VERSION") {
+            const targetWorker =
+              (event.source as ServiceWorker | null) ??
+              navigator.serviceWorker.controller ??
+              currentRegistration?.active;
+            announceClientVersion(targetWorker);
+          }
+        };
+        navigator.serviceWorker.addEventListener("message", swMessageHandler);
+
         const registration = await navigator.serviceWorker.register("/sw.js", {
           scope: "/",
           updateViaCache: "none",
         });
+        currentRegistration = registration;
         if (!cancelled) {
+          announceClientVersion(
+            navigator.serviceWorker.controller ?? registration.active
+          );
+          void navigator.serviceWorker.ready
+            .then((readyReg) =>
+              announceClientVersion(
+                navigator.serviceWorker.controller ?? readyReg.active
+              )
+            )
+            .catch(() => undefined);
           void registration.update().catch(() => undefined);
           scheduleIdleWarming(registration);
         }
@@ -136,6 +222,18 @@ export function ServiceWorkerRegistrar() {
 
     return () => {
       cancelled = true;
+      if (controllerChangeHandler) {
+        navigator.serviceWorker.removeEventListener(
+          "controllerchange",
+          controllerChangeHandler
+        );
+      }
+      if (swMessageHandler) {
+        navigator.serviceWorker.removeEventListener(
+          "message",
+          swMessageHandler
+        );
+      }
       if (loadHandler) {
         window.removeEventListener("load", loadHandler);
       }

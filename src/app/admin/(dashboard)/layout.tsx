@@ -11,6 +11,7 @@ const ADMIN_LINKS = [
   { href: "/admin/gallery", label: "Gallery" },
   { href: "/admin/testimonies", label: "Testimonies" },
   { href: "/admin/inbox", label: "Inbox" },
+  { href: "/admin/first-timers", label: "First-Timers" },
   { href: "/admin/notifications", label: "Notifications" },
 ] as const;
 
