@@ -43,7 +43,7 @@ test.describe("Content modules & anonymous public submissions", () => {
         sermon_date: "2026-12-02",
         devotional_text: `${E2E_PREFIX} Media-rich sermon verifying YouTube, audio, and MP3 download link.`,
         youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        cover_image_url: null,
+        cover_image_url: "/images/rccg-site-icon.png",
         audio_mp3_url:
           "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/sermon-audio/e2e-sample.mp3",
         is_published: true,
@@ -99,17 +99,41 @@ test.describe("Content modules & anonymous public submissions", () => {
     await page.goto(`/sermons/${TEXT_SERMON_SLUG}`, {
       waitUntil: "networkidle",
     });
+    await expect(page.locator("article img")).toHaveCount(1);
     const coverImg = page.locator("article img").first();
     await expect(coverImg).toHaveAttribute(
       "src",
       /sermon-image\.webp/
     );
+    await expect(coverImg).toHaveCSS("object-fit", "cover");
+    await expect(page.getByTestId("sermon-cover-backdrop")).toHaveCount(0);
     await expect(page.locator("audio")).toHaveCount(0);
     await expect(page.locator('iframe[src*="youtube"]')).toHaveCount(0);
 
     await page.goto(`/sermons/${MEDIA_SERMON_SLUG}`, {
       waitUntil: "networkidle",
     });
+    await expect(page.locator("article img")).toHaveCount(1);
+    const customCoverImg = page.locator("article img").first();
+    await expect(customCoverImg).toHaveAttribute(
+      "src",
+      /rccg-site-icon\.png/
+    );
+    const customCoverLoaded = await customCoverImg.evaluate(
+      (img) =>
+        img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0
+    );
+    expect(customCoverLoaded).toBe(true);
+    await expect(customCoverImg).toHaveCSS("object-fit", "contain");
+    const detailBackdrop = page.getByTestId("sermon-cover-backdrop");
+    await expect(detailBackdrop).toHaveCount(1);
+    await expect(detailBackdrop).toHaveAttribute("aria-hidden", "true");
+    await expect
+      .poll(() =>
+        detailBackdrop.evaluate((el) => getComputedStyle(el).backgroundImage)
+      )
+      .toContain("rccg-site-icon.png");
+
     await expect(
       page.locator('iframe[src*="youtube-nocookie.com"]')
     ).toHaveCount(1);
@@ -121,6 +145,57 @@ test.describe("Content modules & anonymous public submissions", () => {
       "href",
       new RegExp(`download=${MEDIA_SERMON_SLUG}\\.mp3`)
     );
+
+    await page.goto(`/sermons?q=${encodeURIComponent(RUN_ID)}`, {
+      waitUntil: "networkidle",
+    });
+    const textCard = page
+      .locator("main article, main .group")
+      .filter({ hasText: `Walk in Holiness ${RUN_ID}` })
+      .first();
+    const mediaCard = page
+      .locator("main article, main .group")
+      .filter({ hasText: `Fountain of Grace ${RUN_ID}` })
+      .first();
+
+    await expect(textCard).toBeVisible();
+    await expect(mediaCard).toBeVisible();
+
+    await expect(textCard.locator("img")).toHaveCount(1);
+    await expect(textCard.locator("img")).toHaveCSS("object-fit", "cover");
+    await expect(
+      textCard.getByTestId("sermon-cover-backdrop")
+    ).toHaveCount(0);
+
+    await expect(mediaCard.locator("img")).toHaveCount(1);
+    await expect(mediaCard.locator("img")).toHaveCSS("object-fit", "contain");
+    const mediaCardBackdrop = mediaCard.getByTestId("sermon-cover-backdrop");
+    await expect(mediaCardBackdrop).toHaveCount(1);
+    await expect(mediaCardBackdrop).toHaveAttribute("aria-hidden", "true");
+
+    const heights = await page.evaluate(
+      ({ textSlug, mediaSlug }) => {
+        const findCardHeight = (slug: string) => {
+          const link = document.querySelector(`a[href="/sermons/${slug}"]`);
+          const card = link?.closest(".group");
+          const cover = card?.querySelector(".aspect-video");
+          return cover ? cover.getBoundingClientRect().height : 0;
+        };
+        return {
+          textHeight: findCardHeight(textSlug),
+          mediaHeight: findCardHeight(mediaSlug),
+          noOverflow:
+            document.documentElement.scrollWidth <= window.innerWidth,
+        };
+      },
+      { textSlug: TEXT_SERMON_SLUG, mediaSlug: MEDIA_SERMON_SLUG }
+    );
+    expect(heights.textHeight).toBeGreaterThan(0);
+    expect(heights.mediaHeight).toBeGreaterThan(0);
+    expect(Math.abs(heights.textHeight - heights.mediaHeight)).toBeLessThanOrEqual(
+      2
+    );
+    expect(heights.noOverflow).toBe(true);
   });
 
   test("Events Upcoming/Past tabs and optional program theme display", async ({

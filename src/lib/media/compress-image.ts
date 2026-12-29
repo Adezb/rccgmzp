@@ -1,7 +1,13 @@
 export const IMAGE_MAX_WIDTH = 1600;
+export const IMAGE_MAX_HEIGHT = 1600;
 export const IMAGE_TARGET_BYTES = 409_600; // 400 KB target
 export const IMAGE_BUCKET_MAX_BYTES = 524_288; // 512 KB bucket limit
 export const AUDIO_MAX_BYTES = 26_214_400; // 25 MB bucket limit
+
+export interface ScaledDimensions {
+  width: number;
+  height: number;
+}
 
 export interface CompressedImageResult {
   file: File;
@@ -12,6 +18,51 @@ export interface CompressedImageResult {
 }
 
 const QUALITY_STEPS = [0.84, 0.76, 0.68, 0.6, 0.52, 0.44] as const;
+const DIMENSION_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [IMAGE_MAX_WIDTH, IMAGE_MAX_HEIGHT],
+  [1200, 1200],
+  [960, 960],
+];
+
+/**
+ * Computes proportionally scaled dimensions bounded within maxWidth x maxHeight
+ * without ever cropping or upscaling smaller images.
+ */
+export function calculateProportionalDimensions(
+  sourceWidth: number,
+  sourceHeight: number,
+  maxWidth: number = IMAGE_MAX_WIDTH,
+  maxHeight: number = IMAGE_MAX_HEIGHT
+): ScaledDimensions {
+  if (
+    !Number.isFinite(sourceWidth) ||
+    !Number.isFinite(sourceHeight) ||
+    sourceWidth <= 0 ||
+    sourceHeight <= 0
+  ) {
+    throw new Error("Invalid image dimensions.");
+  }
+  if (
+    !Number.isFinite(maxWidth) ||
+    !Number.isFinite(maxHeight) ||
+    maxWidth <= 0 ||
+    maxHeight <= 0
+  ) {
+    throw new Error("Invalid maximum image bounds.");
+  }
+
+  const scale = Math.min(1, maxWidth / sourceWidth, maxHeight / sourceHeight);
+  return {
+    width: Math.max(
+      1,
+      Math.min(Math.floor(maxWidth), Math.round(sourceWidth * scale))
+    ),
+    height: Math.max(
+      1,
+      Math.min(Math.floor(maxHeight), Math.round(sourceHeight * scale))
+    ),
+  };
+}
 
 async function loadImageSource(
   file: File
@@ -56,15 +107,12 @@ function canvasToBlob(
   });
 }
 
-async function encodeAtWidth(
+async function encodeAtDimensions(
   source: { width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void },
-  maxWidth: number,
+  targetWidth: number,
+  targetHeight: number,
   baseName: string
 ): Promise<CompressedImageResult | null> {
-  const scale = source.width > maxWidth ? maxWidth / source.width : 1;
-  const targetWidth = Math.max(1, Math.round(source.width * scale));
-  const targetHeight = Math.max(1, Math.round(source.height * scale));
-
   const canvas = document.createElement("canvas");
   canvas.width = targetWidth;
   canvas.height = targetHeight;
@@ -73,6 +121,8 @@ async function encodeAtWidth(
   if (!ctx) {
     throw new Error("Canvas 2D context is unavailable in this browser.");
   }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   source.draw(ctx, targetWidth, targetHeight);
 
   // Attempt WebP first (targeting <= 400 KB, accepting <= 512 KB).
@@ -137,8 +187,9 @@ async function encodeAtWidth(
 }
 
 /**
- * Compresses an image client-side to WebP (maxWidth 1600px, targeting <= 400 KB)
- * with automatic JPEG fallback within the 512 KB bucket ceiling.
+ * Compresses an image client-side to WebP (max 1600x1600 proportional bounds,
+ * preserving natural aspect ratio with no cropping or upscaling, targeting
+ * <= 400 KB) with automatic JPEG fallback within the 512 KB bucket ceiling.
  */
 export async function compressImageForUpload(
   file: File
@@ -152,11 +203,25 @@ export async function compressImageForUpload(
 
   const source = await loadImageSource(file);
   try {
-    const primary = await encodeAtWidth(source, IMAGE_MAX_WIDTH, baseName);
-    if (primary) return primary;
-
-    const scaledDown = await encodeAtWidth(source, 1200, baseName);
-    if (scaledDown) return scaledDown;
+    let lastAttempt: ScaledDimensions | null = null;
+    for (const [maxW, maxH] of DIMENSION_STEPS) {
+      const { width, height } = calculateProportionalDimensions(
+        source.width,
+        source.height,
+        maxW,
+        maxH
+      );
+      if (
+        lastAttempt &&
+        lastAttempt.width === width &&
+        lastAttempt.height === height
+      ) {
+        continue;
+      }
+      lastAttempt = { width, height };
+      const encoded = await encodeAtDimensions(source, width, height, baseName);
+      if (encoded) return encoded;
+    }
 
     throw new Error(
       "Image remains above 512 KB after compression. Please choose a smaller image."

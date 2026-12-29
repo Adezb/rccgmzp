@@ -191,7 +191,7 @@ export default async function SermonDetailPage({
         </div>
       </header>
 
-      <div className="relative aspect-video overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-white shadow-xs">
+      <div className="relative aspect-video overflow-hidden rounded-2xl border border-[#0b1d3a]/15 bg-[#0b1d3a] shadow-xs">
         <OfflineAwareSermonCover
           src={sermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE}
           alt={`Cover artwork for ${sermon.title}`}

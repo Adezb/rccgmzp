@@ -10,7 +10,11 @@ import {
   compressImageForUpload,
   validateAudioMp3File,
 } from "@/lib/media/compress-image";
-import { DEFAULT_SERMON_COVER_IMAGE } from "@/lib/media/storage";
+import {
+  DEFAULT_SERMON_COVER_IMAGE,
+  isDefaultSermonCover,
+  toCssBackgroundImageUrl,
+} from "@/lib/media/storage";
 import { composeSermonPushDraft, getAudienceLabel } from "@/lib/push/topics";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { formatLagosEventDateTime } from "@/lib/validators/event";
@@ -620,9 +624,9 @@ export function SermonForm({
             className="block w-full text-sm text-[#475569] file:mr-4 file:min-h-10 file:rounded-lg file:border-0 file:bg-[#0b1d3a] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#16325c]"
           />
           <p className="text-xs text-[#64748b]">
-            Automatically compressed client-side to WebP (max 1600px, ≤ 400 KB
-            target; JPEG fallback ≤ 512 KB). If omitted,{" "}
-            <code>{DEFAULT_SERMON_COVER_IMAGE}</code> is used.
+            Automatically compressed client-side to WebP (max 1600px, original
+            aspect ratio preserved, ≤ 400 KB target; JPEG fallback ≤ 512 KB). If
+            omitted, <code>{DEFAULT_SERMON_COVER_IMAGE}</code> is used.
           </p>
 
           {coverStatus ? (
@@ -636,13 +640,35 @@ export function SermonForm({
             </p>
           ) : null}
           {activeCoverPreview ? (
-            <div className="max-w-xs overflow-hidden rounded-xl border border-[#0b1d3a]/15 bg-white">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={activeCoverPreview}
-                alt="Selected cover preview"
-                className="aspect-video w-full object-cover"
-              />
+            <div className="relative aspect-video max-w-xs overflow-hidden rounded-xl border border-[#0b1d3a]/15 bg-[#0b1d3a]">
+              {isDefaultSermonCover(activeCoverPreview) ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={activeCoverPreview}
+                    alt="Selected cover preview"
+                    className="h-full w-full object-cover"
+                  />
+                </>
+              ) : (
+                <>
+                  <div
+                    aria-hidden="true"
+                    data-testid="sermon-cover-backdrop"
+                    className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center blur-xl brightness-75 opacity-65"
+                    style={{
+                      backgroundImage:
+                        toCssBackgroundImageUrl(activeCoverPreview),
+                    }}
+                  />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={activeCoverPreview}
+                    alt="Selected cover preview"
+                    className="relative z-10 h-full w-full object-contain p-1.5 drop-shadow-[0_6px_18px_rgba(11,29,58,0.35)]"
+                  />
+                </>
+              )}
             </div>
           ) : null}
         </div>

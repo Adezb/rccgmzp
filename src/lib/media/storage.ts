@@ -1,6 +1,26 @@
 export const DEFAULT_SERMON_COVER_IMAGE = "/images/sermon-image.webp";
 
 /**
+ * Returns true when the given sermon cover URL represents a built-in widescreen fallback.
+ */
+export function isDefaultSermonCover(src: string | null | undefined): boolean {
+  if (!src) return true;
+  const normalized = src.trim().split(/[?#]/)[0] ?? "";
+  return (
+    normalized === DEFAULT_SERMON_COVER_IMAGE ||
+    normalized === "/images/default-sermon-cover.webp"
+  );
+}
+
+/**
+ * Safely formats a URL string as a CSS background-image url("...") value.
+ */
+export function toCssBackgroundImageUrl(rawUrl: string): string {
+  const safe = rawUrl.replace(/[\r\n]/g, "").trim();
+  return `url(${JSON.stringify(safe)})`;
+}
+
+/**
  * Appends Supabase Storage's ?download=<slug>.mp3 query parameter so browsers
  * download sermon audio files rather than streaming in-tab across origins.
  */

@@ -87,7 +87,7 @@ export async function LatestSermonPreview() {
               className="group overflow-hidden transition-shadow duration-300 hover:shadow-md"
             >
               <div className="grid items-stretch md:grid-cols-12">
-                <div className="relative aspect-video overflow-hidden md:col-span-5 md:aspect-auto md:min-h-[280px]">
+                <div className="relative aspect-video overflow-hidden bg-[#0b1d3a] md:col-span-5 md:aspect-auto md:min-h-[280px]">
                   <OfflineAwareSermonCover
                     src={
                       latestSermon.cover_image_url ?? DEFAULT_SERMON_COVER_IMAGE
@@ -168,7 +168,7 @@ export async function LatestSermonPreview() {
               className="group overflow-hidden transition-shadow duration-300 hover:shadow-md"
             >
               <div className="grid items-stretch md:grid-cols-12">
-                <div className="relative aspect-video overflow-hidden md:col-span-5 md:aspect-auto md:min-h-[280px]">
+                <div className="relative aspect-video overflow-hidden bg-[#0b1d3a] md:col-span-5 md:aspect-auto md:min-h-[280px]">
                   <OfflineAwareSermonCover
                     src={DEFAULT_SERMON_COVER_IMAGE}
                     alt="Open Bible and handwritten sermon study notes on a warm wooden desk"

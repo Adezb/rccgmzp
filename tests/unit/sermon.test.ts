@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { AUDIO_MAX_BYTES, validateAudioMp3File } from "@/lib/media/compress-image";
+import {
+  AUDIO_MAX_BYTES,
+  calculateProportionalDimensions,
+  IMAGE_MAX_HEIGHT,
+  IMAGE_MAX_WIDTH,
+  validateAudioMp3File,
+} from "@/lib/media/compress-image";
 import {
   buildSermonMp3DownloadUrl,
   extractStorageObjectPath,
+  isDefaultSermonCover,
   sanitizePostgrestSearchTerm,
+  toCssBackgroundImageUrl,
 } from "@/lib/media/storage";
 import {
   parseYouTubeVideoId,
@@ -127,6 +135,73 @@ describe("Media storage & MP3 validation helpers", () => {
       size: AUDIO_MAX_BYTES + 1,
     } as File;
     expect(validateAudioMp3File(oversized).ok).toBe(false);
+  });
+
+  it("preserves natural aspect ratio without cropping or upscaling across orientations", () => {
+    expect(IMAGE_MAX_WIDTH).toBe(1600);
+    expect(IMAGE_MAX_HEIGHT).toBe(1600);
+
+    // Small portrait (Sunday School Student's Manual) stays exact, never upscaled or cropped
+    expect(calculateProportionalDimensions(154, 300)).toEqual({
+      width: 154,
+      height: 300,
+    });
+
+    // High-res tall portrait is bounded proportionally by maxHeight
+    expect(calculateProportionalDimensions(1200, 3200)).toEqual({
+      width: 600,
+      height: 1600,
+    });
+    expect(calculateProportionalDimensions(900, 2400, 1200, 1200)).toEqual({
+      width: 450,
+      height: 1200,
+    });
+
+    // Square images keep 1:1 ratio without upscaling
+    expect(calculateProportionalDimensions(600, 600)).toEqual({
+      width: 600,
+      height: 600,
+    });
+    expect(calculateProportionalDimensions(2400, 2400)).toEqual({
+      width: 1600,
+      height: 1600,
+    });
+
+    // Landscape 4:3 and 16:9 preserve ratio and never crop to 16:9
+    expect(calculateProportionalDimensions(2000, 1500)).toEqual({
+      width: 1600,
+      height: 1200,
+    });
+    expect(calculateProportionalDimensions(3840, 2160)).toEqual({
+      width: 1600,
+      height: 900,
+    });
+    expect(calculateProportionalDimensions(800, 450)).toEqual({
+      width: 800,
+      height: 450,
+    });
+
+    // Invalid inputs throw
+    expect(() => calculateProportionalDimensions(0, 300)).toThrow();
+    expect(() => calculateProportionalDimensions(154, -10)).toThrow();
+    expect(() => calculateProportionalDimensions(Number.NaN, 300)).toThrow();
+  });
+
+  it("identifies default sermon covers and safely escapes CSS background URLs", () => {
+    expect(isDefaultSermonCover(null)).toBe(true);
+    expect(isDefaultSermonCover("/images/sermon-image.webp")).toBe(true);
+    expect(isDefaultSermonCover("/images/sermon-image.webp?v=2")).toBe(true);
+    expect(isDefaultSermonCover("/images/default-sermon-cover.webp")).toBe(true);
+    expect(
+      isDefaultSermonCover(
+        "https://pealdguwxukufodoupbp.supabase.co/storage/v1/object/public/sermon-covers/cover.webp"
+      )
+    ).toBe(false);
+    expect(isDefaultSermonCover("blob:https://rccgmzp.com/abc-123")).toBe(false);
+
+    expect(
+      toCssBackgroundImageUrl("https://example.com/a\"b\\c) d\n.webp")
+    ).toBe('url("https://example.com/a\\"b\\\\c) d.webp")');
   });
 });
 

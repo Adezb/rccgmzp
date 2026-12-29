@@ -383,7 +383,7 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
                         className="group flex h-full flex-col justify-between overflow-hidden transition-shadow duration-300 hover:shadow-md"
                       >
                         <div>
-                          <div className="relative aspect-video overflow-hidden">
+                          <div className="relative aspect-video overflow-hidden bg-[#0b1d3a]">
                             <OfflineAwareSermonCover
                               src={
                                 sermon.cover_image_url ??

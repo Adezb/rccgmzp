@@ -2,6 +2,10 @@
 
 import Image from "next/image";
 import { OfflineEmblemCard } from "@/components/pwa/OfflineEmblemCard";
+import {
+  isDefaultSermonCover,
+  toCssBackgroundImageUrl,
+} from "@/lib/media/storage";
 import { useOnlineStatus } from "@/lib/offline/use-online-status";
 
 interface OfflineAwareSermonCoverProps {
@@ -33,17 +37,44 @@ export function OfflineAwareSermonCover({
     );
   }
 
+  if (isDefaultSermonCover(src)) {
+    return (
+      <Image
+        src={src}
+        alt={alt}
+        fill
+        sizes={sizes}
+        priority={priority}
+        fetchPriority={priority ? "high" : undefined}
+        loading={priority ? undefined : "lazy"}
+        unoptimized={unoptimized}
+        className="object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
+      />
+    );
+  }
+
   return (
-    <Image
-      src={src}
-      alt={alt}
-      fill
-      sizes={sizes}
-      priority={priority}
-      fetchPriority={priority ? "high" : undefined}
-      loading={priority ? undefined : "lazy"}
-      unoptimized={unoptimized}
-      className="object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
-    />
+    <div
+      data-testid="sermon-cover-frame"
+      className="absolute inset-0 overflow-hidden bg-[#0b1d3a]"
+    >
+      <div
+        aria-hidden="true"
+        data-testid="sermon-cover-backdrop"
+        className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center blur-xl brightness-75 opacity-65"
+        style={{ backgroundImage: toCssBackgroundImageUrl(src) }}
+      />
+      <Image
+        src={src}
+        alt={alt}
+        fill
+        sizes={sizes}
+        priority={priority}
+        fetchPriority={priority ? "high" : undefined}
+        loading={priority ? undefined : "lazy"}
+        unoptimized={unoptimized}
+        className="relative z-10 object-contain p-1.5 drop-shadow-[0_6px_18px_rgba(11,29,58,0.35)] transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
+      />
+    </div>
   );
 }
