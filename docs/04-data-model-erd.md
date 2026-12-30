@@ -80,6 +80,13 @@ erDiagram
         text category
         text title
         text body
+        text submission_type
+        text audio_storage_path
+        text audio_mime_type
+        int audio_duration_seconds
+        int audio_size_bytes
+        boolean audio_public_consent
+        text pulpit_summary
         boolean is_anonymous
         boolean consent_read_in_service
         boolean consent_publish_online
@@ -239,11 +246,12 @@ All `public` objects start with `REVOKE ALL ... FROM PUBLIC, anon, authenticated
 
 To eliminate any PII exposure on `public.testimonies` AND avoid `security_definer_view` warnings in `supabase/get_advisors`:
 - `anon` has **zero `SELECT`** on base `public.testimonies`.
-- `public.get_public_testimonies(p_limit int default 50, p_offset int default 0)` is defined as `SECURITY DEFINER`, `SET search_path = ''`, `STABLE`, returning `TABLE (id uuid, display_name text, category text, title text, body text, created_at timestamptz)`:
+- `public.get_public_testimonies(p_limit int default 50, p_offset int default 0)` is defined as `SECURITY DEFINER`, `SET search_path = ''`, `STABLE`, returning `TABLE (id uuid, display_name text, category text, title text, body text, created_at timestamptz, submission_type text, audio_duration_seconds integer, pulpit_summary text, has_public_audio boolean)`:
   - Projects `CASE WHEN t.is_anonymous THEN 'Anonymous Member' ELSE t.author_name END AS display_name`.
+  - Masks `audio_duration_seconds` to `NULL` unless `audio_storage_path IS NOT NULL AND audio_public_consent = true`, and computes `has_public_audio` without ever returning `audio_storage_path`, `audio_mime_type`, or `audio_size_bytes`.
   - Filters strictly `WHERE t.status = 'approved' AND t.consent_publish_online = true`.
   - Orders by `t.created_at DESC` with clamped `LIMIT LEAST(GREATEST(p_limit, 1), 100)` and `OFFSET GREATEST(p_offset, 0)`.
-  - Never selects or returns `author_email`, `author_phone`, or unmasked anonymous `author_name`.
+  - Never selects or returns `author_email`, `author_phone`, `audio_storage_path`, or unmasked anonymous `author_name`.
 
 ---
 
@@ -260,7 +268,7 @@ Every table uses **separate policies explicitly scoped `TO anon` and `TO authent
 | `hymns` | `SELECT`: `is_published = true` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `live_projection_state` | `SELECT`: `id = 1` | `SELECT, UPDATE (id = 1, USING + WITH CHECK)`: `public.is_active_admin()` |
 | `push_notification_logs` | *(None)* | `SELECT, INSERT (WITH CHECK)`: `(SELECT public.is_active_admin())` |
-| `testimonies` | `INSERT`: `status = 'pending' AND is_read_in_service = false` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
+| `testimonies` | `INSERT`: `status = 'pending' AND is_read_in_service = false AND read_in_service_at IS NULL AND pulpit_summary IS NULL AND (consent_read_in_service = true OR consent_publish_online = true) AND (submission_type <> 'written' OR (body IS NOT NULL AND char_length(btrim(body)) >= 20))` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `prayer_requests` | `INSERT`: `status = 'new'` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `contact_messages` | `INSERT`: `status = 'new'` | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `public.is_active_admin()` |
 | `first_timers` | *(None)* (`anon` has zero table privileges via migration `0010`; `/welcome` writes execute via `submitFirstTimerAction` using `service_role` after honeypot + Zod + `check_rate_limit`) | `SELECT, INSERT, UPDATE (USING + WITH CHECK), DELETE`: `(SELECT public.is_active_admin())` |
@@ -286,3 +294,4 @@ Every table uses **separate policies explicitly scoped `TO anon` and `TO authent
 | `gallery-media` | `true` | `524288` (512 KB) | `['image/webp', 'image/jpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
 | `sermon-audio` | `true` | `26214400` (25 MB) | `['audio/mpeg']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
 | `projection-media` | `true` | `47185920` (45 MB; API enforces 5 MB on `slides/*`, 45 MB on `videos/*`) | `['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']` | `TO authenticated`: `SELECT, INSERT, UPDATE, DELETE` via `is_active_admin()` |
+| `testimony-audio` | **`false`** (private) | `3145728` (3 MB) | `['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/x-m4a', 'audio/aac', 'audio/wav', 'audio/wave', 'audio/x-wav']` | Zero `anon` policies; `TO authenticated`: `SELECT, DELETE` only via `is_active_admin()` (uploads strictly via server-signed upload URL) |

@@ -101,6 +101,31 @@ export async function cleanupE2EData(
     throw new Error(`cleanupE2EData failed for sermons: ${sermonsError.message}`);
   }
 
+  // Remove private testimony-audio objects referenced by tagged E2E testimonies before deleting rows
+  const { data: e2eAudioRows, error: e2eAudioReadError } = await adminClient
+    .from("testimonies")
+    .select("audio_storage_path")
+    .or(`title.like.${tagPattern},author_name.like.${tagPattern},body.like.${tagPattern}`)
+    .not("audio_storage_path", "is", null);
+  if (e2eAudioReadError) {
+    throw new Error(
+      `cleanupE2EData failed reading testimony audio paths: ${e2eAudioReadError.message}`
+    );
+  }
+  const audioPaths = (e2eAudioRows ?? [])
+    .map((row) => row.audio_storage_path)
+    .filter((p): p is string => Boolean(p));
+  if (audioPaths.length > 0) {
+    const { error: audioRemoveError } = await adminClient.storage
+      .from("testimony-audio")
+      .remove(audioPaths);
+    if (audioRemoveError) {
+      throw new Error(
+        `cleanupE2EData failed removing testimony audio objects: ${audioRemoveError.message}`
+      );
+    }
+  }
+
   const cleanupTargets = [
     [
       "word_segments",

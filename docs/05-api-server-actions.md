@@ -16,7 +16,7 @@
 | `/offline` | Static/RSC | PWA offline fallback screen linking to cached `/hymns` & `/give` |
 | `/project/live` | Dynamic RSC + Realtime | Zero-chrome OBS Browser Source projection (`fullscreen`, transparent `lower_third`, `logo`, `blank`, corner QR) |
 | `/events` | Dynamic RSC | Upcoming / Past filter tabs (`Africa/Lagos`), search, optional program `theme`, flyers |
-| `/testimonies` | Dynamic RSC + Client Form | Public feed via `supabase.rpc('get_public_testimonies', ...)` + no-login testimony submission Server Action |
+| `/testimonies` | Dynamic RSC + Client Form | Public feed via `supabase.rpc('get_public_testimonies', ...)` + server-signed public audio playback (`7200s` TTL for approved + `audio_public_consent = true`) + no-login written/voice submission |
 | `/prayer-request` | Client Form + Server Action | Confidential prayer request submission + Resend notification (`prayer@rccgmzp.com`) |
 | `/welcome` | Client Form + Server Action | Digital First-Timer & New Convert welcome card (matching paper card) + automated Resend welcome email & pastoral alert |
 | `/contact` | Client Form + Server Action | Contact submission + Resend notification (`info@rccgmzp.com`) + parish info |
@@ -31,7 +31,7 @@
 | `/admin/presenter` | `super_admin` / `editor` | Media Desk OBS Live Presenter console (Sunday Queue, Hymn Slides with Clear Hymn, Service Slides deck, Video News remote player, Cleanup Banner, hotkeys) |
 | `/admin/events` (`/new`, `/[id]/edit`) | `super_admin` / `editor` | Events CRUD (including `theme`) + flyer upload |
 | `/admin/gallery` | `super_admin` / `editor` | Gallery upload (`<= 400 KB` target WebP / `<= 512 KB` WebP or JPEG) & ordering |
-| `/admin/testimonies` | `super_admin` / `editor` | Moderation queue, client-side `@react-pdf/renderer` `pdf().toBlob()` A4 Pulpit PDF export (unread-all OR checkbox-selected), batch **"Mark Read in Service"** |
+| `/admin/testimonies` | `super_admin` / `editor` | Moderation queue with private signed-URL audio playback (`3600s` TTL), editable `pulpit_summary`, 1-click `Delete Audio`, storage budget & `>24h` orphan cleanup, client-side `@react-pdf/renderer` A4 Pulpit PDF export, batch **"Mark Read in Service"** |
 | `/admin/inbox` | `super_admin` / `editor` | Confidential Prayer Requests & Contact Messages tabs |
 | `/admin/first-timers` | `super_admin` / `editor` | Evangelism & Follow-Up console (status transitions, counseling/birthday filters, 1-tap WhatsApp & `tel:`, follow-up notes, Paper Card entry modal) |
 | `/admin/notifications` | `super_admin` / `editor` | OneSignal push broadcast composer, presets & immutable WAT delivery history |
@@ -43,6 +43,7 @@
 | `PATCH /api/admin/presenter/state` | Authenticated (`requireActiveAdminApi`) | Persists `live_projection_state` (`id = 1`) with monotonic `revision` guard and automatic `slides/*` & `videos/*` orphan cleanup |
 | `POST /api/admin/presenter/media/sign` | Authenticated (`requireActiveAdminApi`) | Issues short-lived signed upload URLs for `projection-media` (5 MB images under `slides/`, 45 MB MP4/WebM videos under `videos/`) |
 | `DELETE /api/admin/presenter/media` | Authenticated (`requireActiveAdminApi`) | Purges announcement video (`delete_video`), removes slide graphic (`delete_slide_image`), or resets service (`end_service_reset`) |
+| `POST /api/testimonies/audio/sign` | Public (honeypot + rate-limited) | Validates MIME/size/duration (`<= 3 MB`, `<= 185s`), normalizes codec suffixes, enforces production fail-closed `testimony_audio_sign` rate limit (`10` / `900s`), and issues a `service_role` signed upload URL under `audio/<uuid>.<ext>` in private bucket `testimony-audio` |
 | `POST /api/admin/logout` | Authenticated | Signs out Supabase SSR session and sends `Clear-Site-Data: "cookies", "storage", "cache"` |
 
 > [!NOTE]
@@ -69,7 +70,7 @@ Because `anon` holds **`INSERT`-only** privileges on `public.testimonies`, `publ
     p_offset: 0,
   });
   ```
-- Returned fields: `id`, `display_name` (`'Anonymous Member'` when `is_anonymous = true`), `category`, `title`, `body`, `created_at`.
+- Returned fields: `id`, `display_name` (`'Anonymous Member'` when `is_anonymous = true`), `category`, `title`, `body`, `created_at`, `submission_type`, `audio_duration_seconds` (`NULL` unless `has_public_audio = true`), `pulpit_summary`, `has_public_audio`. Never returns `audio_storage_path`, `audio_mime_type`, or `audio_size_bytes`.
 
 ### 2.3 Sermon MP3 Download URL Contract
 - Whenever `sermon.audio_mp3_url` is present on `/sermons/[slug]`, render both `<audio controls preload="none">` and an explicit **Download MP3** anchor (`<a href={downloadUrl}>`) where `downloadUrl` appends Supabase Storage's `?download=${sermon.slug}.mp3` query parameter (preserving existing query parameters via `URL`) so cross-origin browsers trigger a file download with `Content-Disposition: attachment`.
@@ -86,10 +87,10 @@ export type ActionResult<T = void> =
 ```
 
 ### 3.1 Public Form Contracts (Zod + Honeypot + Postgres RPC Rate Limit)
-1. **`submitTestimonyAction` (`src/app/testimonies/actions.ts`)**
-   - Zod fields: `author_name` (min 2, max 120), `author_email` (optional email), `author_phone` (optional string max 30), `category` (enum of 7 categories), `title` (min 3, max 150), `body` (min 15, max 4000), `is_anonymous` (boolean), `consent_read_in_service` (boolean), `consent_publish_online` (boolean), `website_hp` (must be empty string).
-   - Rate limit bucket: `'testimony'`, limit `5` per `900` seconds (`15` min) per HMAC-SHA256 IP hash.
-   - Plain `.insert({ ..., status: 'pending', is_read_in_service: false })` via `anon` SSR client.
+1. **`submitTestimonyAction` (`src/app/(public)/testimonies/actions.ts`)**
+   - Zod fields: `author_name` (min 2, max 120), `author_email` (optional email), `author_phone` (optional string max 40), `category` (enum of 7 categories), `title` (min 4, max 140), `submission_type` (`written | audio | both`), `body` (20..4000 for `written`; optional/nullable for `audio`/`both`), `audio_storage_path` (`audio/<uuid>.<ext>`), `audio_mime_type` (normalized base MIME matching extension), `audio_duration_seconds` (`1..185`), `audio_size_bytes` (`1..3145728`), `is_anonymous`, `consent_read_in_service`, `consent_publish_online`, `audio_public_consent` (requires `consent_publish_online = true`), `website_hp` (must be empty).
+   - Rate limit bucket: `'testimony'`, limit `5` per `900` seconds (`15` min) per HMAC-SHA256 IP hash (production fail-closed).
+   - Verifies uploaded audio objects server-side via `storage.from('testimony-audio').info(path)` (existence, real byte size, real MIME + extension match) before plain `.insert({ ..., status: 'pending', is_read_in_service: false })` via `anon` client (no `.select()`). Triggers non-blocking Resend pastoral notification (`TESTIMONY_RESEND_TIMEOUT_MS = 8000`) highlighting format, duration, and voice consent choice without signed audio URLs.
 2. **`submitPrayerRequestAction` (`src/app/prayer-request/actions.ts`)**
    - Zod fields: `requester_name` (optional), `requester_email` (optional email), `requester_phone` (optional), `is_anonymous` (boolean), `request_body` (min 10, max 4000), `website_hp` (empty).
    - Rate limit bucket: `'prayer'`, limit `5` per `900` seconds.
@@ -116,4 +117,4 @@ export type ActionResult<T = void> =
 - **Word Segments (`wordSegmentBaseSchema`):** Enforces unique kebab-case slug (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), `name` (`2..80`), compact `short_label` (`2..32`), `sort_order` (`0..9999`), system segment immutability (`is_system` / `sermons` active lock), and `ON DELETE RESTRICT` when posts are attached.
 - **Events (`eventSchema`):** Requires `title`, `description`, `start_at`, `location`. `theme`, `end_at`, `flyer_image_url` are `.nullable().optional()`.
 - **Push Notifications (`broadcastNotificationSchema` + `sendBroadcastNotificationAction`):** Requires active admin session, validates audience (`all | daily_devotional | sermons | events | announcements`), title (`3..65`), body (`5..180`), and same-origin relative path (`normalizeSafeParishPath`), then dispatches via `src/lib/push/onesignal.ts` (`POST https://api.onesignal.com/notifications?c=push`) and logs to `public.push_notification_logs`. Sermons and Events actions also support opt-in `notify_subscribers` post-save triggers (non-blocking; `?push=` appended only when opt-in publish notify was requested).
-- **Testimonies Moderation:** `updateTestimonyStatusAction(id, 'approved' | 'archived')` and `markTestimoniesReadAction(ids: string[])` (`is_read_in_service = true`, `read_in_service_at = new Date().toISOString()`).
+- **Testimonies Moderation:** `updateTestimonyStatusAction(id, 'pending' | 'approved' | 'archived')`, `updateTestimonyPulpitSummaryAction(id, summary)`, `deleteTestimonyAudioAction(id)` (enforces `NO_TEXT_REMAINING` before deleting from Storage), `deleteTestimonyAction(id)` (removes Storage object first, ignoring already-absent objects), `cleanupOrphanedTestimonyAudioAction()` (deletes unreferenced `audio/<uuid>.<ext>` objects older than 24h), `markTestimoniesReadAction(ids: string[])`, and `unmarkTestimonyReadAction(id)`.

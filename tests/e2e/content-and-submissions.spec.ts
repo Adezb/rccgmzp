@@ -240,6 +240,57 @@ test.describe("Content modules & anonymous public submissions", () => {
     ).toContainText("Praise the Lord", { timeout: 10000 });
   });
 
+  test("Permissions-Policy allows same-origin microphone & Voice Note mode toggles cleanly without overflow", async ({
+    page,
+  }) => {
+    const homeRes = await page.goto("/", { waitUntil: "load" });
+    const homePolicy = homeRes?.headers()["permissions-policy"] ?? "";
+    expect(homePolicy).toContain("microphone=(self)");
+    expect(homePolicy).toContain("camera=()");
+    expect(homePolicy).toContain("geolocation=()");
+
+    const testRes = await page.goto("/testimonies", { waitUntil: "networkidle" });
+    const testPolicy = testRes?.headers()["permissions-policy"] ?? "";
+    expect(testPolicy).toContain("microphone=(self)");
+    expect(testPolicy).toContain("camera=()");
+    expect(testPolicy).toContain("geolocation=()");
+
+    const form = page.locator("#share-testimony form");
+    await form.getByRole("tab", { name: /Record \/ Upload Voice Note/i }).click();
+    await expect(
+      form.getByRole("button", { name: /Upload Audio File/i })
+    ).toBeVisible();
+
+    const onlineCheckbox = form.getByLabel(
+      /Allow publishing on the parish website/i
+    );
+    const publicVoiceCheckbox = form.getByLabel(
+      /Allow my voice recording to be played publicly/i
+    );
+
+    // Default privacy-by-design: unchecked even when online publishing is checked
+    await expect(publicVoiceCheckbox).not.toBeChecked();
+    await expect(publicVoiceCheckbox).toBeEnabled();
+    await publicVoiceCheckbox.check();
+    await expect(publicVoiceCheckbox).toBeChecked();
+
+    // Unchecking online publishing automatically disables & unchecks public voice consent
+    await onlineCheckbox.uncheck();
+    await expect(publicVoiceCheckbox).not.toBeChecked();
+    await expect(publicVoiceCheckbox).toBeDisabled();
+
+    const noOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    );
+    expect(noOverflow).toBe(true);
+
+    // Switching back to Write Testimony cleanly restores written mode
+    await form.getByRole("tab", { name: /Write Testimony/i }).click();
+    await expect(
+      form.getByRole("textbox", { name: /Your Testimony/i })
+    ).toBeVisible();
+  });
+
   test("Confidential Prayer Request and Contact forms validate & submit cleanly", async ({
     page,
   }, testInfo) => {

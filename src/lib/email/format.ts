@@ -1,4 +1,8 @@
 import {
+  formatAudioDuration,
+  type TestimonySubmissionType,
+} from "@/lib/validators/testimony-audio";
+import {
   BIRTH_MONTHS,
   FIRST_TIMER_AGE_GROUP_LABELS,
   FIRST_TIMER_ENTRY_SOURCES,
@@ -43,6 +47,152 @@ export function escapeHtml(input: string): string {
 
 function formatEscapedMultiline(input: string): string {
   return escapeHtml(input).replaceAll("\n", "<br />");
+}
+
+export interface TestimonyNotificationInput {
+  author_name: string;
+  author_email: string | null;
+  author_phone: string | null;
+  category: string;
+  title: string;
+  body: string | null;
+  submission_type: TestimonySubmissionType;
+  audio_duration_seconds: number | null;
+  audio_public_consent: boolean;
+  is_anonymous: boolean;
+  consent_read_in_service: boolean;
+  consent_publish_online: boolean;
+}
+
+export function buildTestimonyNotificationPayload(
+  input: TestimonyNotificationInput
+): { subject: string; text: string; html: string } {
+  const isAudio =
+    input.submission_type === "audio" || input.submission_type === "both";
+  const formatLabel =
+    input.submission_type === "audio"
+      ? "Audio Testimony"
+      : input.submission_type === "both"
+        ? "Voice + Written Testimony"
+        : "Written Testimony";
+  const tagPrefix =
+    input.submission_type === "audio"
+      ? "[AUDIO TESTIMONY] "
+      : input.submission_type === "both"
+        ? "[VOICE + WRITTEN] "
+        : "";
+
+  const displayName = input.is_anonymous
+    ? `${input.author_name} (Requested Anonymous Publicly)`
+    : input.author_name;
+  const durationLabel =
+    isAudio && input.audio_duration_seconds
+      ? formatAudioDuration(input.audio_duration_seconds)
+      : "N/A";
+  const voiceConsentLabel = isAudio
+    ? input.audio_public_consent
+      ? "Public Voice Consent (May play publicly after approval)"
+      : "Private to pastors (not for public playback)"
+    : "Not Applicable";
+
+  const sharingFlags = [
+    input.consent_read_in_service ? "Sunday Service Reading" : null,
+    input.consent_publish_online ? "Website Publication" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const subject = `${tagPrefix}New Testimony: ${input.title.trim()} — RCCG MZP`;
+
+  const text = [
+    "NEW TESTIMONY SUBMISSION — RCCG MOUNT ZION PARISH",
+    ...(isAudio
+      ? [
+          `VOICE RECORDING: ${formatLabel} (${durationLabel})`,
+          `Voice Privacy Choice: ${voiceConsentLabel}`,
+        ]
+      : []),
+    "",
+    `Format: ${formatLabel}`,
+    `Category: ${input.category}`,
+    `Headline: ${input.title}`,
+    `Submitted By: ${displayName}`,
+    `Email: ${input.author_email ?? "Not provided"}`,
+    `Phone: ${input.author_phone ?? "Not provided"}`,
+    `Sharing Permissions: ${sharingFlags || "None"}`,
+    ...(isAudio ? [`Duration: ${durationLabel}`] : []),
+    "",
+    "Written Note / Testimony:",
+    input.body?.trim() || "(No written note provided — listen inside Admin Console.)",
+    "",
+    "Review & moderate in Admin Console: https://rccgmzp.com/admin/testimonies",
+  ].join("\n");
+
+  const audioBanner = isAudio
+    ? input.audio_public_consent
+      ? `<div style="background: #f3e4b2; border-left: 4px solid #9a7209; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; font-weight: bold; color: #5c4302;">
+          ${escapeHtml(formatLabel.toUpperCase())} (${escapeHtml(durationLabel)}) · Public Voice Consent Enabled
+        </div>`
+      : `<div style="background: #fce8e6; border-left: 4px solid #8b1e2d; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; font-weight: bold; color: #721623;">
+          ${escapeHtml(formatLabel.toUpperCase())} (${escapeHtml(durationLabel)}) · Private to pastors (not for public playback)
+        </div>`
+    : "";
+
+  const rows: Array<[string, string]> = [
+    ["Format", formatLabel],
+    ["Category", input.category],
+    ["Submitted By", displayName],
+    ["Email", input.author_email ?? "Not provided"],
+    ["Phone", input.author_phone ?? "Not provided"],
+    ["Permissions", sharingFlags || "None"],
+    ...(isAudio
+      ? ([
+          ["Audio Duration", durationLabel],
+          ["Voice Consent", voiceConsentLabel],
+        ] as Array<[string, string]>)
+      : []),
+  ];
+
+  const rowsHtml = rows
+    .map(
+      ([label, val]) => `
+        <tr>
+          <td style="padding: 6px 10px; border: 1px solid #d4d8df; font-weight: bold; width: 155px; background: #faf9f6;">${escapeHtml(label)}</td>
+          <td style="padding: 6px 10px; border: 1px solid #d4d8df;">${escapeHtml(val)}</td>
+        </tr>`
+    )
+    .join("");
+
+  const bodyBlock = input.body?.trim()
+    ? `<p style="margin: 0; font-size: 14px;">${formatEscapedMultiline(input.body)}</p>`
+    : `<p style="margin: 0; font-size: 14px; font-style: italic; color: #475569;">No written note provided. Open the Admin Console to listen securely and add a Pulpit Summary.</p>`;
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; color: #0b1d3a; line-height: 1.55; max-width: 640px;">
+      <p style="font-size: 12px; font-weight: bold; letter-spacing: 0.08em; text-transform: uppercase; color: #705103; margin: 0 0 8px;">
+        Parish Pastorate · Testimony Moderation
+      </p>
+      <h2 style="margin: 0 0 14px; color: #0b1d3a;">${escapeHtml(input.title)}</h2>
+      ${audioBanner}
+      <table style="border-collapse: collapse; width: 100%; margin-bottom: 16px; font-size: 14px;">
+        ${rowsHtml}
+      </table>
+      <div style="background: #faf9f6; border-left: 4px solid #c59b27; padding: 14px 16px; margin-bottom: 16px;">
+        <p style="margin: 0 0 6px; font-weight: bold; font-size: 13px; color: #16325c;">Written Note / Testimony</p>
+        ${bodyBlock}
+      </div>
+      <p style="margin: 0 0 12px; font-size: 12px; color: #475569;">
+        For privacy, voice recordings are never attached or linked directly in email. Sign in to review securely.
+      </p>
+      <p style="margin: 0; font-size: 13px;">
+        <a href="https://rccgmzp.com/admin/testimonies" style="display: inline-block; background: #0b1d3a; color: #ffffff; text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: bold;">
+          Open Admin Testimonies Console
+        </a>
+      </p>
+    </div>
+  `.trim();
+
+  return { subject, text, html };
 }
 
 export function buildPrayerNotificationPayload(

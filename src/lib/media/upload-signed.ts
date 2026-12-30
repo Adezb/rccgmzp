@@ -1,6 +1,8 @@
 export interface SignedUploadOptions {
   signedUrl: string;
   file: File;
+  contentType?: string;
+  cacheControl?: string;
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
 }
@@ -13,6 +15,8 @@ export interface SignedUploadOptions {
 export function uploadFileToSignedUrl({
   signedUrl,
   file,
+  contentType,
+  cacheControl = "3600",
   onProgress,
   signal,
 }: SignedUploadOptions): Promise<void> {
@@ -21,9 +25,14 @@ export function uploadFileToSignedUrl({
     xhr.open("PUT", signedUrl, true);
     xhr.setRequestHeader("x-upsert", "false");
 
+    const uploadFile =
+      contentType && file.type !== contentType
+        ? new File([file], file.name, { type: contentType })
+        : file;
+
     const formData = new FormData();
-    formData.append("cacheControl", "3600");
-    formData.append("", file);
+    formData.append("cacheControl", cacheControl);
+    formData.append("", uploadFile);
 
     const handleAbortSignal = () => {
       xhr.abort();

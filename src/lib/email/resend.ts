@@ -5,9 +5,11 @@ import {
   buildFirstTimerPastorAlertPayload,
   buildFirstTimerWelcomeEmailPayload,
   buildPrayerNotificationPayload,
+  buildTestimonyNotificationPayload,
   type ContactNotificationInput,
   type FirstTimerEmailInput,
   type PrayerNotificationInput,
+  type TestimonyNotificationInput,
 } from "./format";
 
 export interface EmailSendResult {
@@ -35,6 +37,7 @@ function getConfiguredResendApiKey(): string | null {
 }
 
 export const RESEND_REQUEST_TIMEOUT_MS = 5000;
+export const TESTIMONY_RESEND_TIMEOUT_MS = 8000;
 
 async function readTextWithAbort(
   response: Response,
@@ -95,6 +98,7 @@ async function postToResendApi(payload: {
   html: string;
   reply_to?: string;
   timeoutMs?: number;
+  useSignalTimeout?: boolean;
 }): Promise<EmailSendResult> {
   const apiKey = getConfiguredResendApiKey();
   if (!apiKey) {
@@ -108,6 +112,16 @@ async function postToResendApi(payload: {
     () => controller.abort(),
     effectiveTimeoutMs
   );
+  const requestSignal =
+    payload.useSignalTimeout &&
+    typeof AbortSignal !== "undefined" &&
+    typeof AbortSignal.timeout === "function" &&
+    typeof AbortSignal.any === "function"
+      ? AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(effectiveTimeoutMs),
+        ])
+      : controller.signal;
 
   try {
     const response = await fetch("https://api.resend.com/emails", {
@@ -124,16 +138,16 @@ async function postToResendApi(payload: {
         html: payload.html,
         ...(payload.reply_to ? { reply_to: payload.reply_to } : {}),
       }),
-      signal: controller.signal,
+      signal: requestSignal,
       cache: "no-store",
     });
 
     if (!response.ok) {
       let errorText = response.statusText;
       try {
-        errorText = await readTextWithAbort(response, controller.signal);
+        errorText = await readTextWithAbort(response, requestSignal);
       } catch (readErr) {
-        if (controller.signal.aborted) {
+        if (requestSignal.aborted) {
           throw readErr;
         }
       }
@@ -240,6 +254,36 @@ export async function sendFirstTimerWelcomeEmail(
     const message =
       err instanceof Error ? err.message : "Failed to prepare welcome email.";
     console.error("[resend] Welcome email preparation failed:", message);
+    return { sent: false, error: message };
+  }
+}
+
+export async function sendTestimonyNotificationEmail(
+  input: TestimonyNotificationInput,
+  options?: { timeoutMs?: number }
+): Promise<EmailSendResult> {
+  try {
+    const toAddress =
+      process.env.TESTIMONY_INBOX_EMAIL?.trim() ||
+      process.env.INFO_INBOX_EMAIL?.trim() ||
+      DEFAULT_INFO_INBOX;
+    const formatted = buildTestimonyNotificationPayload(input);
+
+    return await postToResendApi({
+      to: [toAddress],
+      subject: formatted.subject,
+      text: formatted.text,
+      html: formatted.html,
+      reply_to: input.author_email?.trim() || undefined,
+      timeoutMs: options?.timeoutMs ?? TESTIMONY_RESEND_TIMEOUT_MS,
+      useSignalTimeout: true,
+    });
+  } catch (err) {
+    const message =
+      err instanceof Error
+        ? err.message
+        : "Failed to prepare testimony notification email.";
+    console.error("[resend] Testimony notification preparation failed:", message);
     return { sent: false, error: message };
   }
 }

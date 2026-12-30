@@ -91,7 +91,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), focus-without-user-activation=()",
+            value: "camera=(), microphone=(self), geolocation=(), focus-without-user-activation=()",
           },
           {
             key: "Cross-Origin-Opener-Policy",

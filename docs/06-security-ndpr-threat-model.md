@@ -16,9 +16,11 @@
 ## 2. Nigeria Data Protection Act (NDPA) / NDPR Privacy Controls
 
 1. **Data Minimization:** Contact email/phone are optional on Prayer Requests and Testimonies, and only `visit_type`, `full_name`, and `phone` are required on `/welcome`; IP addresses are never stored in plaintext—only irreversible HMAC-SHA256 digests (`RATE_LIMIT_SALT`) in `private.rate_limits` with automatic stale-window purging.
-2. **Explicit Consent Separation:** Testimonies collect two independent consent checkboxes:
+2. **Explicit Consent Separation:** Testimonies collect three independent consent checkboxes:
    - `consent_read_in_service` (church pulpit reading only — may remain `consent_publish_online = false`).
    - `consent_publish_online` (public web display via `get_public_testimonies` only).
+   - `audio_public_consent` (default `false`; explicit opt-in required before an approved voice recording may play publicly via short-lived signed URL — leaving it unchecked keeps the actual audio strictly pastoral/pulpit only).
+   - Audio recordings live in private bucket `testimony-audio` (`public = false`, zero `anon` Storage policies, `3 MB` cap, single-prefix immutable UUID paths `audio/<uuid>.<ext>` verified server-side via `.info()` and partial unique index). Email notifications never include signed audio URLs.
 3. **Confidentiality & Anonymity:**
    - Prayer requests default `is_confidential = true` and are readable only by active parish admins (`prayer_requests` zero `anon` `SELECT`).
    - Anonymous testimonies (`is_anonymous = true`) always render as `"Anonymous Member"` in both `get_public_testimonies` and the A4 Pulpit PDF sheet.
@@ -34,7 +36,7 @@
 | **`X-Content-Type-Options`** | `nosniff` |
 | **`X-Frame-Options`** | `DENY` |
 | **`Referrer-Policy`** | `strict-origin-when-cross-origin` |
-| **`Permissions-Policy`** | `camera=(), microphone=(), geolocation=(), focus-without-user-activation=()` |
+| **`Permissions-Policy`** | `camera=(), microphone=(self), geolocation=(), focus-without-user-activation=()` (`microphone=(self)` enables same-origin voice testimony recording across Next.js SPA navigations while still blocking cross-origin iframes) |
 | **`Cross-Origin-Opener-Policy`** | `same-origin-allow-popups` |
 | **`Content-Security-Policy`** | `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://pealdguwxukufodoupbp.supabase.co https://i.ytimg.com; media-src 'self' blob: https://pealdguwxukufodoupbp.supabase.co; connect-src 'self' blob: data: https://pealdguwxukufodoupbp.supabase.co wss://pealdguwxukufodoupbp.supabase.co; font-src 'self' data: https://fonts.gstatic.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://www.google.com https://maps.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self';` |
 | **`Clear-Site-Data`** | `"cookies", "storage", "cache"` returned on `POST /api/admin/logout` |

@@ -1,9 +1,10 @@
-import { HeartHandshake, MessageSquareQuote, Sparkles } from "lucide-react";
+import { HeartHandshake, MessageSquareQuote, Sparkles, Volume2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
 import { Reveal3D } from "@/components/motion/Reveal3D";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
+import { PublicTestimonyAudioPlayer } from "@/components/testimonies/PublicTestimonyAudioPlayer";
 import { ShareTestimonyButton } from "@/components/testimonies/ShareTestimonyButton";
 import { TestimonyForm } from "@/components/testimonies/TestimonyForm";
 import { Badge } from "@/components/ui/Badge";
@@ -11,12 +12,14 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { buildPageMetadata } from "@/lib/metadata";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import {
   formatLagosTestimonyDate,
   isTestimonyCategory,
   TESTIMONY_CATEGORIES,
 } from "@/lib/validators/testimony";
+import { TESTIMONY_AUDIO_BUCKET } from "@/lib/validators/testimony-audio";
 import type { PublicTestimony } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -24,12 +27,86 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildPageMetadata({
   title: "Testimonies",
   description:
-    "Read inspiring testimonies of God's faithfulness from RCCG Mount Zion Parish, Gbagada, Lagos, or share what the Lord has done for you.",
+    "Read and listen to inspiring testimonies of God's faithfulness from RCCG Mount Zion Parish, Gbagada, Lagos, or share what the Lord has done for you.",
   path: "/testimonies",
 });
 
+const PUBLIC_AUDIO_SIGNED_TTL_SECONDS = 7200; // 2 hours
+
 interface TestimoniesPageProps {
   searchParams: Promise<{ category?: string }>;
+}
+
+async function resolvePublicAudioSignedUrls(
+  publicRows: readonly PublicTestimony[]
+): Promise<Map<string, string | null>> {
+  const result = new Map<string, string | null>();
+  const audioIds = publicRows
+    .filter((item) => item.has_public_audio)
+    .map((item) => item.id);
+
+  if (audioIds.length === 0) {
+    return result;
+  }
+
+  try {
+    const adminClient = createSupabaseAdminClient();
+    const { data: audioRows, error } = await adminClient
+      .from("testimonies")
+      .select("id, audio_storage_path")
+      .in("id", audioIds)
+      .eq("status", "approved")
+      .eq("consent_publish_online", true)
+      .eq("audio_public_consent", true)
+      .not("audio_storage_path", "is", null);
+
+    if (error || !audioRows || audioRows.length === 0) {
+      return result;
+    }
+
+    const pathToIds = new Map<string, string[]>();
+    const paths: string[] = [];
+    for (const row of audioRows) {
+      if (!row.audio_storage_path) continue;
+      if (!pathToIds.has(row.audio_storage_path)) {
+        pathToIds.set(row.audio_storage_path, []);
+        paths.push(row.audio_storage_path);
+      }
+      pathToIds.get(row.audio_storage_path)!.push(row.id);
+    }
+
+    if (paths.length === 0) {
+      return result;
+    }
+
+    const { data: signedList, error: signError } = await adminClient.storage
+      .from(TESTIMONY_AUDIO_BUCKET)
+      .createSignedUrls(paths, PUBLIC_AUDIO_SIGNED_TTL_SECONDS);
+
+    if (signError || !signedList) {
+      console.error(
+        "[testimonies] createSignedUrls failed:",
+        signError?.message ?? "No data returned"
+      );
+      return result;
+    }
+
+    for (const entry of signedList) {
+      if (!entry.path) continue;
+      const ids = pathToIds.get(entry.path) ?? [];
+      const safeUrl = !entry.error && entry.signedUrl ? entry.signedUrl : null;
+      for (const id of ids) {
+        result.set(id, safeUrl);
+      }
+    }
+  } catch (err) {
+    console.error(
+      "[testimonies] public audio signing error:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
+  }
+
+  return result;
 }
 
 export default async function TestimoniesPage({
@@ -54,6 +131,8 @@ export default async function TestimoniesPage({
   const visibleTestimonies = selectedCategory
     ? allTestimonies.filter((item) => item.category === selectedCategory)
     : allTestimonies;
+
+  const signedAudioById = await resolvePublicAudioSignedUrls(visibleTestimonies);
 
   const filterLinkClass = (active: boolean) =>
     `inline-flex min-h-11 items-center rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors ${
@@ -81,7 +160,7 @@ export default async function TestimoniesPage({
             <SectionHeader
               eyebrow="Verified Praise Reports"
               title="Parish Testimonies"
-              subtitle="Every online testimony is reviewed by our Parish Pastorate. You may also submit privately for Sunday Thanksgiving Service reading."
+              subtitle="Every online testimony is reviewed by our Parish Pastorate. You may also share a voice note or submit privately for Sunday Thanksgiving Service."
               headingId="parish-testimonies-heading"
             />
 
@@ -136,39 +215,93 @@ export default async function TestimoniesPage({
               </Card>
             ) : (
               <div className="space-y-5">
-                {visibleTestimonies.map((item, index) => (
-                  <Reveal3D
-                    key={item.id}
-                    as="article"
-                    delay={Math.min(index, 4) * 0.06}
-                  >
-                    <TiltCard3D maxTilt={2.5} liftY={-4}>
-                      <Card className="space-y-4 transition-shadow duration-300 hover:shadow-md">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Badge tone="gold">{item.category}</Badge>
-                          <time
-                            dateTime={item.created_at}
-                            className="text-xs font-medium text-[#475569]"
-                          >
-                            {formatLagosTestimonyDate(item.created_at)}
-                          </time>
-                        </div>
+                {visibleTestimonies.map((item, index) => {
+                  const hasBody = Boolean(item.body?.trim());
+                  const hasSummary = Boolean(item.pulpit_summary?.trim());
+                  const signedUrl = item.has_public_audio
+                    ? (signedAudioById.get(item.id) ?? null)
+                    : null;
 
-                        <h3 className="font-display text-2xl font-bold leading-snug text-[#0b1d3a]">
-                          {item.title}
-                        </h3>
+                  return (
+                    <Reveal3D
+                      key={item.id}
+                      as="article"
+                      delay={Math.min(index, 4) * 0.06}
+                    >
+                      <TiltCard3D maxTilt={2.5} liftY={-4}>
+                        <Card className="space-y-4 transition-shadow duration-300 hover:shadow-md">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge tone="gold">{item.category}</Badge>
+                              {item.has_public_audio ? (
+                                <Badge
+                                  tone="navy"
+                                  icon={<Volume2 className="size-3" />}
+                                >
+                                  Voice
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <time
+                              dateTime={item.created_at}
+                              className="text-xs font-medium text-[#475569]"
+                            >
+                              {formatLagosTestimonyDate(item.created_at)}
+                            </time>
+                          </div>
 
-                        <p className="prose-devotional whitespace-pre-line text-sm leading-relaxed text-[#16325c] sm:text-base">
-                          {item.body}
-                        </p>
+                          <h3 className="font-display text-2xl font-bold leading-snug text-[#0b1d3a]">
+                            {item.title}
+                          </h3>
 
-                        <footer className="border-t border-[#0b1d3a]/10 pt-3 text-sm font-semibold text-[#0b1d3a]">
-                          &mdash; {item.display_name}
-                        </footer>
-                      </Card>
-                    </TiltCard3D>
-                  </Reveal3D>
-                ))}
+                          {item.has_public_audio ? (
+                            <PublicTestimonyAudioPlayer
+                              signedUrl={signedUrl}
+                              durationSeconds={item.audio_duration_seconds}
+                              title={item.title}
+                            />
+                          ) : null}
+
+                          {hasBody ? (
+                            <p className="prose-devotional whitespace-pre-line text-sm leading-relaxed text-[#16325c] sm:text-base">
+                              {item.body}
+                            </p>
+                          ) : null}
+
+                          {hasSummary ? (
+                            <div
+                              className={
+                                hasBody
+                                  ? "rounded-xl border-l-4 border-[#c59b27] bg-[#faf9f6] px-4 py-3"
+                                  : undefined
+                              }
+                            >
+                              {hasBody ? (
+                                <p className="mb-1 text-xs font-bold tracking-wide text-[#705103] uppercase">
+                                  Summary
+                                </p>
+                              ) : null}
+                              <p className="prose-devotional whitespace-pre-line text-sm leading-relaxed text-[#16325c] sm:text-base">
+                                {item.pulpit_summary}
+                              </p>
+                            </div>
+                          ) : null}
+
+                          {!hasBody && !hasSummary && !item.has_public_audio ? (
+                            <p className="text-sm italic text-[#475569]">
+                              Shared privately with the Parish Pastorate. A
+                              summary will appear here shortly.
+                            </p>
+                          ) : null}
+
+                          <footer className="border-t border-[#0b1d3a]/10 pt-3 text-sm font-semibold text-[#0b1d3a]">
+                            &mdash; {item.display_name}
+                          </footer>
+                        </Card>
+                      </TiltCard3D>
+                    </Reveal3D>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -191,9 +324,9 @@ export default async function TestimoniesPage({
                   Share Your Testimony
                 </h2>
                 <p className="text-sm leading-relaxed text-[#475569]">
-                  Tell the parish what the Lord has done. Choose whether your
-                  testimony may be read during Sunday service, published online,
-                  or both.
+                  Write or record what the Lord has done (up to 3 minutes).
+                  Choose whether your testimony may be shared during Sunday
+                  service, published online, or both.
                 </p>
               </div>
 

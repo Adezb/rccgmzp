@@ -1040,4 +1040,413 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
       await adminClient.from("first_timers").delete().eq("id", ownedRowId);
     }
   }, 20000);
+
+  it("enforces private testimony-audio bucket (0013), zero anon storage access, audio CHECK/UNIQUE/RLS, and extended get_public_testimonies()", async () => {
+    const publicAudioPath = "audio/11111111-1111-4111-8111-111111111101.wav";
+    const pastoralAudioPath = "audio/11111111-1111-4111-8111-111111111102.wav";
+    const probeStoragePath = "audio/11111111-1111-4111-8111-111111111199.wav";
+
+    // 1. Bucket config verification
+    const { data: bucket, error: bucketErr } =
+      await adminClient.storage.getBucket("testimony-audio");
+    expect(bucketErr).toBeNull();
+    expect(bucket?.public).toBe(false);
+    expect(bucket?.file_size_limit).toBe(3145728);
+    expect(bucket?.allowed_mime_types).toEqual(
+      expect.arrayContaining([
+        "audio/webm",
+        "audio/mp4",
+        "audio/mpeg",
+        "audio/ogg",
+        "audio/x-m4a",
+        "audio/aac",
+        "audio/wav",
+        "audio/wave",
+        "audio/x-wav",
+      ])
+    );
+
+    // 2. Upload a real tiny audio fixture via service_role and verify ZERO anon Storage access
+    const tinyWav = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45,
+      0x66, 0x6d, 0x74, 0x20, 0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+      0x40, 0x1f, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x02, 0x00, 0x10, 0x00,
+      0x64, 0x61, 0x74, 0x61, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    const { error: adminUploadErr } = await adminClient.storage
+      .from("testimony-audio")
+      .upload(probeStoragePath, tinyWav, {
+        contentType: "audio/wav",
+        upsert: true,
+      });
+    expect(adminUploadErr).toBeNull();
+
+    try {
+      const [
+        anonUpload,
+        anonDownload,
+        anonList,
+        anonSign,
+        anonDelete,
+      ] = await Promise.all([
+        anonClient.storage
+          .from("testimony-audio")
+          .upload("audio/22222222-2222-4222-8222-222222222222.wav", tinyWav, {
+            contentType: "audio/wav",
+          }),
+        anonClient.storage.from("testimony-audio").download(probeStoragePath),
+        anonClient.storage.from("testimony-audio").list("audio"),
+        anonClient.storage
+          .from("testimony-audio")
+          .createSignedUrl(probeStoragePath, 60),
+        anonClient.storage.from("testimony-audio").remove([probeStoragePath]),
+      ]);
+
+      expect(anonUpload.error).not.toBeNull();
+      expect(anonDownload.error).not.toBeNull();
+      expect(anonList.data ?? []).toHaveLength(0);
+      expect(anonSign.data).toBeNull();
+      expect(anonSign.error).not.toBeNull();
+      expect(anonDelete.data ?? []).toHaveLength(0);
+
+      // 3. Hardened anon INSERT RLS checks (42501)
+      const [spoofApproved, spoofSummary, shortWritten] = await Promise.all([
+        anonClient.from("testimonies").insert({
+          author_name: `${E2E_PREFIX} Spoof Approved`,
+          category: "Healing",
+          title: `${E2E_PREFIX} Spoof Approved Title`,
+          body: `${E2E_PREFIX} Attempting to bypass moderation status.`,
+          submission_type: "written",
+          consent_read_in_service: true,
+          consent_publish_online: true,
+          status: "approved",
+          is_read_in_service: false,
+        }),
+        anonClient.from("testimonies").insert({
+          author_name: `${E2E_PREFIX} Spoof Summary`,
+          category: "Healing",
+          title: `${E2E_PREFIX} Spoof Summary Title`,
+          body: `${E2E_PREFIX} Attempting to inject admin pulpit summary.`,
+          pulpit_summary: "Injected summary",
+          submission_type: "written",
+          consent_read_in_service: true,
+          consent_publish_online: true,
+          status: "pending",
+          is_read_in_service: false,
+        }),
+        anonClient.from("testimonies").insert({
+          author_name: `${E2E_PREFIX} Short Written`,
+          category: "Healing",
+          title: `${E2E_PREFIX} Short Written Title`,
+          body: "Too short",
+          submission_type: "written",
+          consent_read_in_service: true,
+          consent_publish_online: true,
+          status: "pending",
+          is_read_in_service: false,
+        }),
+      ]);
+
+      expect(spoofApproved.error?.code).toBe("42501");
+      expect(spoofSummary.error?.code).toBe("42501");
+      expect(shortWritten.error?.code).toBe("42501");
+
+      // 4. CHECK constraint checks (23514) & partial unique index (23505)
+      const [badPath, oversizedAudio, badAudioConsent] = await Promise.all([
+        adminClient.from("testimonies").insert({
+          author_name: `${E2E_PREFIX} Bad Path`,
+          category: "Thanksgiving",
+          title: `${E2E_PREFIX} Bad Path Title`,
+          body: null,
+          submission_type: "audio",
+          audio_storage_path: "audio/../bad.wav",
+          audio_mime_type: "audio/wav",
+          audio_duration_seconds: 30,
+          audio_size_bytes: 1024,
+          consent_read_in_service: true,
+          consent_publish_online: true,
+        }),
+        adminClient.from("testimonies").insert({
+          author_name: `${E2E_PREFIX} Oversized Audio`,
+          category: "Thanksgiving",
+          title: `${E2E_PREFIX} Oversized Title`,
+          body: null,
+          submission_type: "audio",
+          audio_storage_path: "audio/33333333-3333-4333-8333-333333333333.wav",
+          audio_mime_type: "audio/wav",
+          audio_duration_seconds: 30,
+          audio_size_bytes: 3145729,
+          consent_read_in_service: true,
+          consent_publish_online: true,
+        }),
+        adminClient.from("testimonies").insert({
+          author_name: `${E2E_PREFIX} Consent Mismatch`,
+          category: "Thanksgiving",
+          title: `${E2E_PREFIX} Consent Mismatch Title`,
+          body: null,
+          submission_type: "audio",
+          audio_storage_path: "audio/44444444-4444-4444-8444-444444444444.wav",
+          audio_mime_type: "audio/wav",
+          audio_duration_seconds: 30,
+          audio_size_bytes: 1024,
+          consent_read_in_service: true,
+          consent_publish_online: false,
+          audio_public_consent: true,
+        }),
+      ]);
+
+      expect(badPath.error?.code).toBe("23514");
+      expect(oversizedAudio.error?.code).toBe("23514");
+      expect(badAudioConsent.error?.code).toBe("23514");
+
+      // Insert public-consented audio row and pastoral-only audio row
+      const { error: seedErr } = await adminClient.from("testimonies").insert([
+        {
+          author_name: `${E2E_PREFIX} Public Voice Author`,
+          category: "Thanksgiving",
+          title: `${E2E_PREFIX} Approved Public Audio`,
+          body: null,
+          submission_type: "audio",
+          audio_storage_path: publicAudioPath,
+          audio_mime_type: "audio/wav",
+          audio_duration_seconds: 65,
+          audio_size_bytes: 1024,
+          audio_public_consent: true,
+          pulpit_summary: `${E2E_PREFIX} Public summary for audio testimony.`,
+          is_anonymous: true,
+          consent_read_in_service: true,
+          consent_publish_online: true,
+          status: "approved",
+          is_read_in_service: false,
+        },
+        {
+          author_name: `${E2E_PREFIX} Pastoral Voice Author`,
+          category: "Healing",
+          title: `${E2E_PREFIX} Approved Pastoral Only Audio`,
+          body: null,
+          submission_type: "audio",
+          audio_storage_path: pastoralAudioPath,
+          audio_mime_type: "audio/wav",
+          audio_duration_seconds: 110,
+          audio_size_bytes: 2048,
+          audio_public_consent: false,
+          pulpit_summary: `${E2E_PREFIX} Summary only — voice stays private.`,
+          is_anonymous: false,
+          consent_read_in_service: true,
+          consent_publish_online: true,
+          status: "approved",
+          is_read_in_service: false,
+        },
+      ]);
+      expect(seedErr).toBeNull();
+
+      // Duplicate storage path MUST fail with 23505
+      const dupPathInsert = await adminClient.from("testimonies").insert({
+        author_name: `${E2E_PREFIX} Dup Audio`,
+        category: "Healing",
+        title: `${E2E_PREFIX} Dup Audio Title`,
+        body: null,
+        submission_type: "audio",
+        audio_storage_path: publicAudioPath,
+        audio_mime_type: "audio/wav",
+        audio_duration_seconds: 65,
+        audio_size_bytes: 1024,
+        consent_read_in_service: true,
+        consent_publish_online: true,
+        status: "pending",
+        is_read_in_service: false,
+      });
+      expect(dupPathInsert.error?.code).toBe("23505");
+
+      // 5. Extended get_public_testimonies() masks duration/path & separates consent cleanly
+      const { data: pubRows, error: rpcErr } = await anonClient.rpc(
+        "get_public_testimonies",
+        { p_limit: 100, p_offset: 0 }
+      );
+      expect(rpcErr).toBeNull();
+
+      const pubAudioRow = (pubRows ?? []).find(
+        (r) => r.title === `${E2E_PREFIX} Approved Public Audio`
+      );
+      const privAudioRow = (pubRows ?? []).find(
+        (r) => r.title === `${E2E_PREFIX} Approved Pastoral Only Audio`
+      );
+
+      expect(pubAudioRow).toBeDefined();
+      expect(pubAudioRow?.has_public_audio).toBe(true);
+      expect(pubAudioRow?.audio_duration_seconds).toBe(65);
+      expect(pubAudioRow?.display_name).toBe("Anonymous Member");
+      expect("audio_storage_path" in (pubAudioRow ?? {})).toBe(false);
+      expect("audio_mime_type" in (pubAudioRow ?? {})).toBe(false);
+      expect("audio_size_bytes" in (pubAudioRow ?? {})).toBe(false);
+      expect(JSON.stringify(pubAudioRow)).not.toContain(publicAudioPath);
+
+      expect(privAudioRow).toBeDefined();
+      expect(privAudioRow?.has_public_audio).toBe(false);
+      expect(privAudioRow?.audio_duration_seconds).toBeNull();
+      expect(JSON.stringify(privAudioRow)).not.toContain(pastoralAudioPath);
+
+      // 6. Verify live enforcePublicRateLimit("testimony_audio_sign", 10, 900)
+      const { enforcePublicRateLimit } = await import(
+        "@/lib/security/rate-limit"
+      );
+      const prevSalt = process.env.RATE_LIMIT_SALT;
+      const needsTempSalt =
+        !prevSalt ||
+        prevSalt.trim().length < 16 ||
+        prevSalt.trim().startsWith("your-") ||
+        prevSalt.trim().includes("replace-with-");
+      if (needsTempSalt) {
+        process.env.RATE_LIMIT_SALT =
+          "vitest-rate-limit-salt-pealdguwxukufodoupbp";
+      }
+      const randBytes = randomBytes(8);
+      const hextet = (offset: number) =>
+        randBytes.readUInt16BE(offset).toString(16).padStart(4, "0");
+      mockRateLimitIp = `2001:db8:cafe:1:${hextet(0)}:${hextet(2)}:${hextet(4)}:${hextet(6)}`;
+      expect(isIP(mockRateLimitIp)).toBe(6);
+
+      try {
+        for (let i = 1; i <= 10; i += 1) {
+          const res = await enforcePublicRateLimit(
+            "testimony_audio_sign",
+            10,
+            900
+          );
+          expect(res).toEqual({ allowed: true, skipped: false });
+        }
+        const blocked = await enforcePublicRateLimit(
+          "testimony_audio_sign",
+          10,
+          900
+        );
+        expect(blocked).toEqual({ allowed: false, skipped: false });
+      } finally {
+        if (needsTempSalt) {
+          if (prevSalt === undefined) {
+            delete process.env.RATE_LIMIT_SALT;
+          } else {
+            process.env.RATE_LIMIT_SALT = prevSalt;
+          }
+        }
+      }
+      // 7. Verify live 0013 constraints allow audio detachment in valid cases (a) & (b) and reject (c) atomically
+      const detachSummaryPath = "audio/55555555-5555-4555-8555-555555555501.wav";
+      const detachShortBodyPath = "audio/55555555-5555-4555-8555-555555555502.wav";
+      const detachEmptyPath = "audio/55555555-5555-4555-8555-555555555503.wav";
+
+      const { data: detachRows, error: detachSeedErr } = await adminClient
+        .from("testimonies")
+        .insert([
+          {
+            author_name: `${E2E_PREFIX} Detach Summary Only`,
+            category: "Thanksgiving",
+            title: `${E2E_PREFIX} Detach Summary Case`,
+            body: null,
+            submission_type: "audio",
+            audio_storage_path: detachSummaryPath,
+            audio_mime_type: "audio/wav",
+            audio_duration_seconds: 25,
+            audio_size_bytes: 1024,
+            pulpit_summary: `${E2E_PREFIX} Preserved pulpit summary.`,
+            consent_read_in_service: true,
+            consent_publish_online: true,
+            status: "approved",
+          },
+          {
+            author_name: `${E2E_PREFIX} Detach Short Body`,
+            category: "Thanksgiving",
+            title: `${E2E_PREFIX} Detach Short Body Case`,
+            body: "Praise God!",
+            submission_type: "both",
+            audio_storage_path: detachShortBodyPath,
+            audio_mime_type: "audio/wav",
+            audio_duration_seconds: 25,
+            audio_size_bytes: 1024,
+            pulpit_summary: null,
+            consent_read_in_service: true,
+            consent_publish_online: true,
+            status: "approved",
+          },
+          {
+            author_name: `${E2E_PREFIX} Detach Empty Blocked`,
+            category: "Thanksgiving",
+            title: `${E2E_PREFIX} Detach Empty Case`,
+            body: null,
+            submission_type: "audio",
+            audio_storage_path: detachEmptyPath,
+            audio_mime_type: "audio/wav",
+            audio_duration_seconds: 25,
+            audio_size_bytes: 1024,
+            pulpit_summary: null,
+            consent_read_in_service: true,
+            consent_publish_online: true,
+            status: "pending",
+          },
+        ])
+        .select("id, title");
+
+      expect(detachSeedErr).toBeNull();
+      const detachPayload = {
+        submission_type: "written",
+        audio_storage_path: null,
+        audio_mime_type: null,
+        audio_duration_seconds: null,
+        audio_size_bytes: null,
+        audio_public_consent: false,
+      };
+      const summaryId = detachRows!.find((r) =>
+        r.title.includes("Detach Summary Case")
+      )!.id;
+      const shortBodyId = detachRows!.find((r) =>
+        r.title.includes("Detach Short Body Case")
+      )!.id;
+      const emptyId = detachRows!.find((r) =>
+        r.title.includes("Detach Empty Case")
+      )!.id;
+
+      const [detachSummaryRes, detachShortBodyRes, detachEmptyRes] =
+        await Promise.all([
+          adminClient
+            .from("testimonies")
+            .update(detachPayload)
+            .eq("id", summaryId)
+            .eq("audio_storage_path", detachSummaryPath)
+            .select("submission_type, body, pulpit_summary, audio_storage_path")
+            .single(),
+          adminClient
+            .from("testimonies")
+            .update(detachPayload)
+            .eq("id", shortBodyId)
+            .eq("audio_storage_path", detachShortBodyPath)
+            .select("submission_type, body, pulpit_summary, audio_storage_path")
+            .single(),
+          adminClient
+            .from("testimonies")
+            .update(detachPayload)
+            .eq("id", emptyId)
+            .eq("audio_storage_path", detachEmptyPath),
+        ]);
+
+      expect(detachSummaryRes.error).toBeNull();
+      expect(detachSummaryRes.data?.submission_type).toBe("written");
+      expect(detachSummaryRes.data?.body).toBeNull();
+      expect(detachSummaryRes.data?.pulpit_summary).toBe(
+        `${E2E_PREFIX} Preserved pulpit summary.`
+      );
+      expect(detachSummaryRes.data?.audio_storage_path).toBeNull();
+
+      expect(detachShortBodyRes.error).toBeNull();
+      expect(detachShortBodyRes.data?.submission_type).toBe("written");
+      expect(detachShortBodyRes.data?.body).toBe("Praise God!");
+      expect(detachShortBodyRes.data?.audio_storage_path).toBeNull();
+
+      expect(detachEmptyRes.error?.code).toBe("23514");
+    } finally {
+      await adminClient.storage
+        .from("testimony-audio")
+        .remove([probeStoragePath, publicAudioPath, pastoralAudioPath]);
+      await cleanupE2EData(adminClient);
+    }
+  }, 20000);
 });

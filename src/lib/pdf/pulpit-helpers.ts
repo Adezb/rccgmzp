@@ -6,11 +6,16 @@ export interface PulpitTestimonyItem {
   category: string;
   title: string;
   body: string;
+  submission_type: string;
+  audio_duration_seconds: number | null;
   created_at: string;
   consent_publish_online: boolean;
   is_anonymous: boolean;
   is_read_in_service: boolean;
 }
+
+const MISSING_AUDIO_SUMMARY_PLACEHOLDER =
+  "[Voice testimony — add a Pulpit Summary in Admin Console before printing]";
 
 /**
  * Masks the testifier's identity as "Anonymous Member" whenever anonymity is requested.
@@ -27,15 +32,23 @@ export function maskTestimonyDisplayName(
 }
 
 /**
- * Converts an admin Testimony row into a sanitized Pulpit PDF payload without email/phone PII.
+ * Converts an admin Testimony row into a sanitized Pulpit PDF payload without email/phone PII
+ * or private storage paths. Prefers `pulpit_summary` when present so audio testimonies print cleanly.
  */
 export function toPulpitTestimonyItem(row: Testimony): PulpitTestimonyItem {
+  const printableText =
+    row.pulpit_summary?.trim() ||
+    row.body?.trim() ||
+    MISSING_AUDIO_SUMMARY_PLACEHOLDER;
+
   return {
     id: row.id,
     display_name: maskTestimonyDisplayName(row.author_name, row.is_anonymous),
     category: row.category,
     title: row.title,
-    body: row.body,
+    body: printableText,
+    submission_type: row.submission_type,
+    audio_duration_seconds: row.audio_duration_seconds,
     created_at: row.created_at,
     consent_publish_online: row.consent_publish_online,
     is_anonymous: row.is_anonymous,

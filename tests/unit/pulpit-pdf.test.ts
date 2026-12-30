@@ -22,6 +22,13 @@ function makeTestimony(overrides: Partial<Testimony>): Testimony {
     category: "Thanksgiving",
     title: "God Granted Peace and Restoration",
     body: "The Lord restored my health completely and brought peace to our family this month.",
+    submission_type: "written",
+    audio_storage_path: null,
+    audio_mime_type: null,
+    audio_duration_seconds: null,
+    audio_size_bytes: null,
+    audio_public_consent: false,
+    pulpit_summary: null,
     is_anonymous: false,
     consent_read_in_service: true,
     consent_publish_online: true,
@@ -162,5 +169,45 @@ describe("Pulpit PDF selection and privacy helpers (ADR-0005)", () => {
     expect(serialized).toContain("SERVICE ONLY (NOT ONLINE)");
     expect(serialized).not.toContain("Private Member");
     expect(serialized).not.toContain("esther@example.com");
+  });
+
+  it("renders pulpit_summary for audio-only testimonies and omits private storage paths", () => {
+    const audioRow = makeTestimony({
+      id: "audio-doc-1",
+      submission_type: "audio",
+      body: null,
+      audio_storage_path: "audio/123e4567-e89b-12d3-a456-426614174000.m4a",
+      audio_mime_type: "audio/mp4",
+      audio_duration_seconds: 85,
+      audio_size_bytes: 256_000,
+      audio_public_consent: false,
+      pulpit_summary: "Thanking God for supernatural healing in November.",
+    });
+
+    const item = toPulpitTestimonyItem(audioRow);
+    expect(item.body).toBe("Thanking God for supernatural healing in November.");
+    expect("audio_storage_path" in item).toBe(false);
+
+    const pdfTree = createPulpitTestimoniesPdfElement({
+      testimonies: [item],
+      serviceDateLabel: "Sunday, 29 November 2026",
+    });
+    const serialized = JSON.stringify(pdfTree);
+    expect(serialized).toContain("VOICE TESTIMONY (01:25)");
+    expect(serialized).toContain("Thanking God for supernatural healing in November.");
+    expect(serialized).not.toContain("123e4567-e89b-12d3-a456-426614174000");
+
+    const emptyAudioItem = toPulpitTestimonyItem(
+      makeTestimony({
+        submission_type: "audio",
+        body: null,
+        pulpit_summary: null,
+        audio_storage_path: "audio/123e4567-e89b-12d3-a456-426614174000.m4a",
+        audio_mime_type: "audio/mp4",
+        audio_duration_seconds: 40,
+        audio_size_bytes: 120_000,
+      })
+    );
+    expect(emptyAudioItem.body).toContain("add a Pulpit Summary");
   });
 });

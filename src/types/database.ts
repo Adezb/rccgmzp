@@ -617,10 +617,15 @@ export type Database = {
       };
       testimonies: {
         Row: {
+          audio_duration_seconds: number | null;
+          audio_mime_type: string | null;
+          audio_public_consent: boolean;
+          audio_size_bytes: number | null;
+          audio_storage_path: string | null;
           author_email: string | null;
           author_name: string;
           author_phone: string | null;
-          body: string;
+          body: string | null;
           category: string;
           consent_publish_online: boolean;
           consent_read_in_service: boolean;
@@ -628,16 +633,23 @@ export type Database = {
           id: string;
           is_anonymous: boolean;
           is_read_in_service: boolean;
+          pulpit_summary: string | null;
           read_in_service_at: string | null;
           status: string;
+          submission_type: string;
           title: string;
           updated_at: string;
         };
         Insert: {
+          audio_duration_seconds?: number | null;
+          audio_mime_type?: string | null;
+          audio_public_consent?: boolean;
+          audio_size_bytes?: number | null;
+          audio_storage_path?: string | null;
           author_email?: string | null;
           author_name: string;
           author_phone?: string | null;
-          body: string;
+          body?: string | null;
           category: string;
           consent_publish_online?: boolean;
           consent_read_in_service?: boolean;
@@ -645,16 +657,23 @@ export type Database = {
           id?: string;
           is_anonymous?: boolean;
           is_read_in_service?: boolean;
+          pulpit_summary?: string | null;
           read_in_service_at?: string | null;
           status?: string;
+          submission_type?: string;
           title: string;
           updated_at?: string;
         };
         Update: {
+          audio_duration_seconds?: number | null;
+          audio_mime_type?: string | null;
+          audio_public_consent?: boolean;
+          audio_size_bytes?: number | null;
+          audio_storage_path?: string | null;
           author_email?: string | null;
           author_name?: string;
           author_phone?: string | null;
-          body?: string;
+          body?: string | null;
           category?: string;
           consent_publish_online?: boolean;
           consent_read_in_service?: boolean;
@@ -662,8 +681,10 @@ export type Database = {
           id?: string;
           is_anonymous?: boolean;
           is_read_in_service?: boolean;
+          pulpit_summary?: string | null;
           read_in_service_at?: string | null;
           status?: string;
+          submission_type?: string;
           title?: string;
           updated_at?: string;
         };
@@ -686,11 +707,15 @@ export type Database = {
       get_public_testimonies: {
         Args: { p_limit?: number; p_offset?: number };
         Returns: {
-          body: string;
+          audio_duration_seconds: number | null;
+          body: string | null;
           category: string;
           created_at: string;
           display_name: string;
+          has_public_audio: boolean;
           id: string;
+          pulpit_summary: string | null;
+          submission_type: string;
           title: string;
         }[];
       };
@@ -845,6 +870,17 @@ export type SermonWithSegment = Sermon & {
 export type EventItem = Tables<"events">;
 export type GalleryItem = Tables<"gallery_items">;
 export type Testimony = Tables<"testimonies">;
+export interface AdminTestimonyRow extends Testimony {
+  signed_audio_url: string | null;
+}
+export interface TestimonyAudioStorageSummary {
+  activeFileCount: number;
+  totalBytes: number;
+  orphanCountOver24h: number;
+  orphanBytesOver24h: number;
+  isPartial: boolean;
+  storageUnavailable?: boolean;
+}
 export type PublicTestimony =
   Database["public"]["Functions"]["get_public_testimonies"]["Returns"][number];
 export type PrayerRequest = Tables<"prayer_requests">;

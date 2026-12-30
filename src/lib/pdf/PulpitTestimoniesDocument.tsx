@@ -1,6 +1,7 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import * as React from "react";
 import type { PulpitTestimonyItem } from "@/lib/pdf/pulpit-helpers";
+import { formatAudioDuration } from "@/lib/validators/testimony-audio";
 
 export interface PulpitTestimoniesDocumentProps {
   testimonies: PulpitTestimonyItem[];
@@ -98,6 +99,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
     color: "#705103",
     textTransform: "uppercase",
+  },
+  voiceTag: {
+    fontFamily: "Helvetica-Bold",
+    fontSize: 8.5,
+    color: "#16325c",
+    letterSpacing: 0.5,
   },
   serviceOnlyTag: {
     fontFamily: "Helvetica-Bold",
@@ -215,6 +222,14 @@ export function createPulpitTestimoniesPdfElement({
                   <View style={styles.cardMetaLeft}>
                     <Text style={styles.indexLabel}>#{index + 1}</Text>
                     <Text style={styles.categoryLabel}>{item.category}</Text>
+                    {item.submission_type === "audio" ||
+                    item.submission_type === "both" ? (
+                      <Text style={styles.voiceTag}>
+                        {item.audio_duration_seconds
+                          ? `VOICE TESTIMONY (${formatAudioDuration(item.audio_duration_seconds)})`
+                          : "VOICE TESTIMONY"}
+                      </Text>
+                    ) : null}
                   </View>
                   {!item.consent_publish_online ? (
                     <Text style={styles.serviceOnlyTag}>
