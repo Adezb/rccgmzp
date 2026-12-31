@@ -44,6 +44,27 @@ export type Database = {
         };
         Relationships: [];
       };
+      amen_reactions: {
+        Row: {
+          created_at: string;
+          target_id: string;
+          target_type: string;
+          voter_hash: string;
+        };
+        Insert: {
+          created_at?: string;
+          target_id: string;
+          target_type: string;
+          voter_hash: string;
+        };
+        Update: {
+          created_at?: string;
+          target_id?: string;
+          target_type?: string;
+          voter_hash?: string;
+        };
+        Relationships: [];
+      };
       contact_messages: {
         Row: {
           created_at: string;
@@ -500,6 +521,7 @@ export type Database = {
       };
       sermons: {
         Row: {
+          amen_count: number;
           attribution: string | null;
           audio_mp3_url: string | null;
           content_json: Json | null;
@@ -520,6 +542,7 @@ export type Database = {
           youtube_url: string | null;
         };
         Insert: {
+          amen_count?: number;
           attribution?: string | null;
           audio_mp3_url?: string | null;
           content_json?: Json | null;
@@ -540,6 +563,7 @@ export type Database = {
           youtube_url?: string | null;
         };
         Update: {
+          amen_count?: number;
           attribution?: string | null;
           audio_mp3_url?: string | null;
           content_json?: Json | null;
@@ -617,6 +641,7 @@ export type Database = {
       };
       testimonies: {
         Row: {
+          amen_count: number;
           audio_duration_seconds: number | null;
           audio_mime_type: string | null;
           audio_public_consent: boolean;
@@ -641,6 +666,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          amen_count?: number;
           audio_duration_seconds?: number | null;
           audio_mime_type?: string | null;
           audio_public_consent?: boolean;
@@ -665,6 +691,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          amen_count?: number;
           audio_duration_seconds?: number | null;
           audio_mime_type?: string | null;
           audio_public_consent?: boolean;
@@ -707,6 +734,7 @@ export type Database = {
       get_public_testimonies: {
         Args: { p_limit?: number; p_offset?: number };
         Returns: {
+          amen_count: number;
           audio_duration_seconds: number | null;
           body: string | null;
           category: string;
@@ -724,6 +752,18 @@ export type Database = {
       reorder_word_segment: {
         Args: { p_direction: string; p_segment_id: string };
         Returns: undefined;
+      };
+      toggle_amen_reaction: {
+        Args: {
+          p_target_id: string;
+          p_target_type: string;
+          p_voter_hash: string;
+        };
+        Returns: {
+          amen_count: number;
+          found: boolean;
+          reacted: boolean;
+        }[];
       };
     };
     Enums: {

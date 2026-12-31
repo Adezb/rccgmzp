@@ -1281,3 +1281,52 @@ describe("createVerificationCoordinator", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 });
+
+describe("Sprint 3C SW /saved route warming & /api/reactions/amen exclusion", () => {
+  it("warms /saved into mzp-pages-v4 and never intercepts POST /api/reactions/amen", async () => {
+    const caches = createMemoryCacheStorage();
+    const sw = loadServiceWorkerHarness({
+      caches,
+      async fetchImpl(input) {
+        const url = new URL(normalizeUrl(input));
+        if (
+          url.pathname.startsWith("/_next/static/") ||
+          url.pathname.startsWith("/icons/") ||
+          url.pathname.startsWith("/images/") ||
+          url.pathname === "/manifest.webmanifest"
+        ) {
+          return createBasicResponse("/* asset */", {
+            headers: { "content-type": "application/javascript" },
+          });
+        }
+        return createBasicResponse(`<html><body>Route: ${url.pathname}</body></html>`, {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+    });
+
+    await sw.runLifecycle("install");
+    await sw.runLifecycle("activate");
+
+    const p4 = await caches.open("mzp-pages-v4");
+    const savedHit = await p4.match("/saved");
+    expect(savedHit).toBeDefined();
+    expect(await savedHit!.text()).toContain("Route: /saved");
+
+    // POST /api/reactions/amen MUST NOT be intercepted
+    const postReaction = await sw.dispatchFetch({
+      url: "https://rccgmzp.com/api/reactions/amen",
+      method: "POST",
+      mode: "cors",
+    });
+    expect(postReaction).toBeUndefined();
+
+    // Even a GET to /api/reactions/amen MUST be excluded by isExcludedPath()
+    const getReaction = await sw.dispatchFetch({
+      url: "https://rccgmzp.com/api/reactions/amen",
+      method: "GET",
+      mode: "cors",
+    });
+    expect(getReaction).toBeUndefined();
+  });
+});

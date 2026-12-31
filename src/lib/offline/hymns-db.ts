@@ -214,16 +214,17 @@ export async function getBookmarkedHymnNumbers(): Promise<number[]> {
   }
 }
 
-export async function toggleHymnBookmark(
-  hymnNumber: number
+export async function setHymnBookmark(
+  hymnNumber: number,
+  saved: boolean
 ): Promise<number[]> {
   const db = await getDb();
   if (!db) {
     const current = new Set(readFallbackBookmarks());
-    if (current.has(hymnNumber)) {
-      current.delete(hymnNumber);
-    } else {
+    if (saved) {
       current.add(hymnNumber);
+    } else {
+      current.delete(hymnNumber);
     }
     const next = Array.from(current).sort((a, b) => a - b);
     writeFallbackBookmarks(next);
@@ -231,14 +232,13 @@ export async function toggleHymnBookmark(
   }
 
   try {
-    const existing = await db.get("bookmarks", hymnNumber);
-    if (existing) {
-      await db.delete("bookmarks", hymnNumber);
-    } else {
+    if (saved) {
       await db.put("bookmarks", {
         hymn_number: hymnNumber,
         savedAt: new Date().toISOString(),
       });
+    } else {
+      await db.delete("bookmarks", hymnNumber);
     }
     const rows = await db.getAll("bookmarks");
     const next = rows.map((row) => row.hymn_number).sort((a, b) => a - b);
@@ -246,13 +246,32 @@ export async function toggleHymnBookmark(
     return next;
   } catch {
     const current = new Set(readFallbackBookmarks());
-    if (current.has(hymnNumber)) {
-      current.delete(hymnNumber);
-    } else {
+    if (saved) {
       current.add(hymnNumber);
+    } else {
+      current.delete(hymnNumber);
     }
     const next = Array.from(current).sort((a, b) => a - b);
     writeFallbackBookmarks(next);
     return next;
+  }
+}
+
+export async function toggleHymnBookmark(
+  hymnNumber: number
+): Promise<number[]> {
+  const db = await getDb();
+  if (!db) {
+    const current = new Set(readFallbackBookmarks());
+    const nextSaved = !current.has(hymnNumber);
+    return setHymnBookmark(hymnNumber, nextSaved);
+  }
+
+  try {
+    const existing = await db.get("bookmarks", hymnNumber);
+    return setHymnBookmark(hymnNumber, !existing);
+  } catch {
+    const current = new Set(readFallbackBookmarks());
+    return setHymnBookmark(hymnNumber, !current.has(hymnNumber));
   }
 }

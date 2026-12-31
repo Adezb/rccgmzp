@@ -11,7 +11,9 @@ export interface RateLimitResult {
   misconfigured?: boolean;
 }
 
-function getConfiguredRateLimitSalt(): string | null {
+const DEV_ONLY_REACTION_SALT = "mzp-dev-only-amen-voter-salt-local";
+
+export function getConfiguredRateLimitSalt(): string | null {
   const raw = process.env.RATE_LIMIT_SALT?.trim();
   if (
     !raw ||
@@ -22,6 +24,22 @@ function getConfiguredRateLimitSalt(): string | null {
     return null;
   }
   return raw;
+}
+
+/**
+ * Resolves the HMAC secret used to hash anonymous `mzp_vid` reaction voters.
+ * Fails closed (`null`) in production if `RATE_LIMIT_SALT` is missing or placeholder;
+ * uses a deterministic dev-only fallback in non-production environments.
+ */
+export function resolveReactionVoterSecret(): string | null {
+  const configured = getConfiguredRateLimitSalt();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    return null;
+  }
+  return DEV_ONLY_REACTION_SALT;
 }
 
 /**

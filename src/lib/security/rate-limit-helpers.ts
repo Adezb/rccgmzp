@@ -19,6 +19,27 @@ export function hashClientIp(ip: string, salt: string): string {
 }
 
 /**
+ * Computes a domain-separated HMAC-SHA256 digest of an anonymous visitor cookie ID
+ * so raw visitor IDs are never stored in `public.amen_reactions` and voter hashes
+ * never collide with rate-limit IP hashes.
+ */
+export function hashVoterIdentity(visitorId: string, salt: string): string {
+  const cleanSalt = salt.trim();
+  if (!cleanSalt) {
+    throw new Error("Salt must be non-empty when hashing voter identities.");
+  }
+
+  const normalizedVisitorId = visitorId.trim().toLowerCase();
+  if (!normalizedVisitorId) {
+    throw new Error("Visitor ID must be non-empty when hashing voter identities.");
+  }
+
+  return createHmac("sha256", cleanSalt)
+    .update(`amen:${normalizedVisitorId}`)
+    .digest("hex");
+}
+
+/**
  * Extracts the originating client IP address from reverse-proxy request headers.
  */
 export function extractClientIpFromHeaders(headersList: HeaderLookup): string {

@@ -2,6 +2,7 @@ import { HeartHandshake, MessageSquareQuote, Sparkles, Volume2 } from "lucide-re
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
+import { AmenButton } from "@/components/engagement/AmenButton";
 import { Reveal3D } from "@/components/motion/Reveal3D";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { PublicTestimonyAudioPlayer } from "@/components/testimonies/PublicTestimonyAudioPlayer";
@@ -294,8 +295,17 @@ export default async function TestimoniesPage({
                             </p>
                           ) : null}
 
-                          <footer className="border-t border-[#0b1d3a]/10 pt-3 text-sm font-semibold text-[#0b1d3a]">
-                            &mdash; {item.display_name}
+                          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#0b1d3a]/10 pt-3">
+                            <span className="text-sm font-semibold text-[#0b1d3a]">
+                              &mdash; {item.display_name}
+                            </span>
+                            <AmenButton
+                              targetType="testimony"
+                              targetId={item.id}
+                              initialCount={item.amen_count ?? 0}
+                              label="Amen"
+                              size="sm"
+                            />
                           </footer>
                         </Card>
                       </TiltCard3D>

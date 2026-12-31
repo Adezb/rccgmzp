@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandLockup } from "@/components/layout/BrandLockup";
 import { PushAlertsTriggerButton } from "@/components/pwa/PushAlertsTriggerButton";
+import { SavedLibraryHubPill } from "@/components/study/SavedLibraryHubPill";
 
 const NAV_ITEMS: ReadonlyArray<{
   href: string;
@@ -358,6 +359,10 @@ export function SiteHeader() {
             </ul>
 
             <div className="space-y-2.5 border-t border-white/15 pt-4">
+              <SavedLibraryHubPill
+                variant="drawer"
+                onNavigate={closeDrawerImmediate}
+              />
               <PushAlertsTriggerButton
                 variant="drawer"
                 onBeforeOpen={closeDrawerImmediate}

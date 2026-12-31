@@ -2,6 +2,9 @@
 
 import { Minus, Plus, Share2, WifiOff } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { AmenButton } from "@/components/engagement/AmenButton";
+import { BookmarkButton } from "@/components/engagement/BookmarkButton";
+import { PersonalSermonNotes } from "@/components/engagement/PersonalSermonNotes";
 import {
   hasCachedSermonPage,
   RECENT_WORD_STORAGE_KEY,
@@ -15,20 +18,26 @@ const FONT_STEP_LABELS = ["Standard", "Medium", "Large", "Extra Large"] as const
 const FONT_STEP_KEY = "mzp_word_font_step_v1";
 
 interface WordReaderShellProps {
+  sermonId: string;
   slug: string;
   title: string;
+  preacher: string;
   segmentName: string;
   sermonDate: string;
+  initialAmenCount: number;
   memoryVerse?: string | null;
   scriptureReference?: string | null;
   children: ReactNode;
 }
 
 export function WordReaderShell({
+  sermonId,
   slug,
   title,
+  preacher,
   segmentName,
   sermonDate,
+  initialAmenCount,
   memoryVerse,
   scriptureReference,
   children,
@@ -300,6 +309,23 @@ export function WordReaderShell({
             </button>
           </div>
 
+          <AmenButton
+            targetType="sermon"
+            targetId={sermonId}
+            initialCount={initialAmenCount}
+            label="Amen"
+            size="md"
+          />
+
+          <BookmarkButton
+            kind="sermon"
+            slugOrNumber={slug}
+            title={title}
+            subtitle={`${segmentName} · ${preacher}`}
+            href={`/sermons/${slug}`}
+            variant="toolbar"
+          />
+
           <a
             href={whatsappUrl}
             target="_blank"
@@ -319,6 +345,14 @@ export function WordReaderShell({
       >
         {children}
       </div>
+
+      <PersonalSermonNotes
+        key={slug}
+        sermonId={sermonId}
+        slug={slug}
+        title={title}
+        subtitle={`${segmentName} · ${preacher}`}
+      />
     </section>
   );
 }

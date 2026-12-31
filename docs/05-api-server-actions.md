@@ -12,7 +12,8 @@
 | `/sermons` | Dynamic RSC | Word & Devotionals Hub: active `word_segments` filter tabs (`?segment=`), Daily Devotional spotlight, search (`<search>` GET params), pagination, offline recent readings |
 | `/sermons/[slug]` | Dynamic RSC | Single entry view with safe Server AST rich-text renderer, `A-/A+` reader controls, 1-tap WhatsApp share, Memory Verse callout, optional YouTube iframe, optional `<audio preload="none">` + **Download MP3** (`?download=<slug>.mp3`) |
 | `/hymns` | Dynamic RSC + IndexedDB | Bilingual EN/YO offline-first hymnal search, NFD matching, local bookmarks, "Now Singing" banner |
-| `/hymns/[number]` | Dynamic RSC + IndexedDB | Distraction-free hymn reader (`EN/YO` toggle, `A-/A+` font scaler, WhatsApp share, offline fallback) |
+| `/hymns/[number]` | Dynamic RSC + IndexedDB | Distraction-free hymn reader (`EN/YO` toggle, `A-/A+` font scaler, unified on-device bookmark, WhatsApp share, offline fallback) |
+| `/saved` | Server shell + Client localStorage | Private on-device "My Saved & Notes" hub (`noindex`): unified bookmarks & study notes, filter pills, live search, offline sermon cache indicators, `.txt` export |
 | `/offline` | Static/RSC | PWA offline fallback screen linking to cached `/hymns` & `/give` |
 | `/project/live` | Dynamic RSC + Realtime | Zero-chrome OBS Browser Source projection (`fullscreen`, transparent `lower_third`, `logo`, `blank`, corner QR) |
 | `/events` | Dynamic RSC | Upcoming / Past filter tabs (`Africa/Lagos`), search, optional program `theme`, flyers |
@@ -44,6 +45,7 @@
 | `POST /api/admin/presenter/media/sign` | Authenticated (`requireActiveAdminApi`) | Issues short-lived signed upload URLs for `projection-media` (5 MB images under `slides/`, 45 MB MP4/WebM videos under `videos/`) |
 | `DELETE /api/admin/presenter/media` | Authenticated (`requireActiveAdminApi`) | Purges announcement video (`delete_video`), removes slide graphic (`delete_slide_image`), or resets service (`end_service_reset`) |
 | `POST /api/testimonies/audio/sign` | Public (honeypot + rate-limited) | Validates MIME/size/duration (`<= 3 MB`, `<= 185s`), normalizes codec suffixes, enforces production fail-closed `testimony_audio_sign` rate limit (`10` / `900s`), and issues a `service_role` signed upload URL under `audio/<uuid>.<ext>` in private bucket `testimony-audio` |
+| `POST /api/reactions/amen` | Public (rate-limited + `mzp_vid` cookie) | Validates `{ targetType, targetId }`, enforces production fail-closed `amen_reaction` rate limit (`30` / `60s`), hashes anonymous `mzp_vid` (`HttpOnly`, `SameSite=Lax`, `Secure` on Vercel/non-loopback prod) via domain-separated HMAC-SHA256, calls `toggle_amen_reaction` RPC (`404` anti-probing on non-public rows), and calls `revalidatePath` |
 | `POST /api/admin/logout` | Authenticated | Signs out Supabase SSR session and sends `Clear-Site-Data: "cookies", "storage", "cache"` |
 
 > [!NOTE]
@@ -70,7 +72,7 @@ Because `anon` holds **`INSERT`-only** privileges on `public.testimonies`, `publ
     p_offset: 0,
   });
   ```
-- Returned fields: `id`, `display_name` (`'Anonymous Member'` when `is_anonymous = true`), `category`, `title`, `body`, `created_at`, `submission_type`, `audio_duration_seconds` (`NULL` unless `has_public_audio = true`), `pulpit_summary`, `has_public_audio`. Never returns `audio_storage_path`, `audio_mime_type`, or `audio_size_bytes`.
+- Returned fields: `id`, `display_name` (`'Anonymous Member'` when `is_anonymous = true`), `category`, `title`, `body`, `created_at`, `submission_type`, `audio_duration_seconds` (`NULL` unless `has_public_audio = true`), `pulpit_summary`, `has_public_audio`, `amen_count`. Never returns `audio_storage_path`, `audio_mime_type`, or `audio_size_bytes`.
 
 ### 2.3 Sermon MP3 Download URL Contract
 - Whenever `sermon.audio_mp3_url` is present on `/sermons/[slug]`, render both `<audio controls preload="none">` and an explicit **Download MP3** anchor (`<a href={downloadUrl}>`) where `downloadUrl` appends Supabase Storage's `?download=${sermon.slug}.mp3` query parameter (preserving existing query parameters via `URL`) so cross-origin browsers trigger a file download with `Content-Disposition: attachment`.

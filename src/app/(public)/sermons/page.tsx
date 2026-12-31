@@ -10,6 +10,8 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHero } from "@/components/PageHero";
+import { AmenButton } from "@/components/engagement/AmenButton";
+import { BookmarkButton } from "@/components/engagement/BookmarkButton";
 import { OfflineAwareSermonCover } from "@/components/home/OfflineAwareSermonCover";
 import { Reveal3D } from "@/components/motion/Reveal3D";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
@@ -19,6 +21,7 @@ import {
   WordSegmentTabs,
   type WordSegmentTabItem,
 } from "@/components/sermons/WordSegmentTabs";
+import { SavedLibraryHubPill } from "@/components/study/SavedLibraryHubPill";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -197,17 +200,26 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
       <section className="mx-auto max-w-7xl space-y-8 overflow-x-clip px-4 py-12 sm:px-6 sm:py-16">
         {segments.length > 0 ? (
           <div className="space-y-2">
-            <WordSegmentTabs
-              activeSegmentSlug={activeSegment?.slug ?? null}
-              tabs={tabItems}
-            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <WordSegmentTabs
+                  activeSegmentSlug={activeSegment?.slug ?? null}
+                  tabs={tabItems}
+                />
+              </div>
+              <SavedLibraryHubPill />
+            </div>
             {activeSegment?.description ? (
               <p className="text-sm text-[#475569]">
                 {activeSegment.description}
               </p>
             ) : null}
           </div>
-        ) : null}
+        ) : (
+          <div className="flex justify-end">
+            <SavedLibraryHubPill />
+          </div>
+        )}
 
         <RecentOfflineReadings />
 
@@ -254,7 +266,14 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
                 )}
               </div>
 
-              <div className="shrink-0">
+              <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                <AmenButton
+                  targetType="sermon"
+                  targetId={dailySpotlight.id}
+                  initialCount={dailySpotlight.amen_count ?? 0}
+                  label="Amen"
+                  size="sm"
+                />
                 <ButtonLink href={`/sermons/${dailySpotlight.slug}`}>
                   <span>Read Today&apos;s Devotional</span>
                   <ArrowRight aria-hidden="true" className="size-4" />
@@ -451,17 +470,35 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
                           </div>
                         </div>
 
-                        <div className="border-t border-[#0b1d3a]/10 px-5 py-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#0b1d3a]/10 px-5 py-3.5">
                           <Link
                             href={`/sermons/${sermon.slug}`}
-                            className="inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-[#16325c] underline decoration-[#9a7209]/60 underline-offset-4 hover:text-[#0b1d3a]"
+                            className="inline-flex min-h-10 min-w-0 items-center gap-1.5 text-sm font-bold text-[#16325c] underline decoration-[#9a7209]/60 underline-offset-4 hover:text-[#0b1d3a]"
                           >
-                            <span>Read: {sermon.title}</span>
+                            <span className="truncate">Read: {sermon.title}</span>
                             <ArrowRight
                               aria-hidden="true"
                               className="size-4 shrink-0"
                             />
                           </Link>
+
+                          <div className="flex shrink-0 items-center gap-2">
+                            <AmenButton
+                              targetType="sermon"
+                              targetId={sermon.id}
+                              initialCount={sermon.amen_count ?? 0}
+                              label="Amen"
+                              size="sm"
+                            />
+                            <BookmarkButton
+                              kind="sermon"
+                              slugOrNumber={sermon.slug}
+                              title={sermon.title}
+                              subtitle={`${segmentLabel} · ${sermon.preacher}`}
+                              href={`/sermons/${sermon.slug}`}
+                              variant="icon"
+                            />
+                          </div>
                         </div>
                       </Card>
                     </TiltCard3D>

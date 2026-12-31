@@ -46,6 +46,7 @@ const PROTECTED_PAGE_KEYS = new Set([
   "/prayer-request",
   "/welcome",
   "/sermons",
+  "/saved",
 ]);
 
 const PRECACHE_PAGES = ["/offline", "/hymns"];
@@ -59,6 +60,7 @@ const CORE_WARM_ROUTES = [
   "/contact",
   "/prayer-request",
   "/welcome",
+  "/saved",
 ];
 const PRECACHE_STATIC = [
   "/manifest.webmanifest",
@@ -82,6 +84,7 @@ const CACHEABLE_PUBLIC_ROUTES = new Set([
   "/prayer-request",
   "/welcome",
   "/sermons",
+  "/saved",
   "/events",
   "/testimonies",
   "/offline",

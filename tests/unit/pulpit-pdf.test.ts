@@ -32,6 +32,7 @@ function makeTestimony(overrides: Partial<Testimony>): Testimony {
     is_anonymous: false,
     consent_read_in_service: true,
     consent_publish_online: true,
+    amen_count: 0,
     status: "approved",
     is_read_in_service: false,
     read_in_service_at: null,

@@ -2,7 +2,6 @@
 
 import {
   ArrowLeft,
-  Bookmark,
   BookOpen,
   Languages,
   Minus,
@@ -11,6 +10,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { BookmarkButton } from "@/components/engagement/BookmarkButton";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -18,11 +18,8 @@ import {
   buildWhatsAppShareUrl,
   normalizeYorubaDisplay,
 } from "@/lib/hymns/text";
-import {
-  getBookmarkedHymnNumbers,
-  getOfflineHymnByNumber,
-  toggleHymnBookmark,
-} from "@/lib/offline/hymns-db";
+import { getOfflineHymnByNumber } from "@/lib/offline/hymns-db";
+import { reconcileLegacyHymnBookmarks } from "@/lib/study/hymn-bookmark-bridge";
 import type { HymnPublicRecord, ProjectionLanguage } from "@/types/database";
 
 const FONT_STEP_REMS = [1, 1.1875, 1.375, 1.625] as const;
@@ -34,18 +31,19 @@ interface HymnReaderClientProps {
   hymnNumber: number;
   initialHymn: HymnPublicRecord | null;
   onBackToCatalog?: () => void;
+  backLabel?: string;
 }
 
 export function HymnReaderClient({
   hymnNumber,
   initialHymn,
   onBackToCatalog,
+  backLabel = "Back to Hymnal",
 }: HymnReaderClientProps) {
   const [hymn, setHymn] = useState<HymnPublicRecord | null>(initialHymn);
   const [loadingOffline, setLoadingOffline] = useState(!initialHymn);
   const [language, setLanguage] = useState<ProjectionLanguage>("en");
   const [fontStep, setFontStep] = useState<number>(1);
-  const [isBookmarked, setIsBookmarked] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [shareOrigin, setShareOrigin] = useState("https://rccgmzp.com");
 
@@ -79,18 +77,25 @@ export function HymnReaderClient({
     }
 
     async function hydrateFromIndexedDb() {
-      const [offlineHymn, bookmarks] = await Promise.all([
-        getOfflineHymnByNumber(hymnNumber),
-        getBookmarkedHymnNumbers(),
-      ]);
-
-      if (!active) return;
-
-      setIsBookmarked(bookmarks.includes(hymnNumber));
-      if (!initialHymn && offlineHymn) {
-        setHymn(offlineHymn);
+      let offlineHymn: HymnPublicRecord | null = null;
+      try {
+        offlineHymn = await getOfflineHymnByNumber(hymnNumber);
+        const lookupMap = new Map<number, HymnPublicRecord>();
+        if (initialHymn) lookupMap.set(initialHymn.hymn_number, initialHymn);
+        if (offlineHymn) lookupMap.set(offlineHymn.hymn_number, offlineHymn);
+        try {
+          await reconcileLegacyHymnBookmarks(lookupMap);
+        } catch {
+          // Non-fatal: bookmark migration must never block offline hymn display.
+        }
+      } finally {
+        if (active) {
+          if (!initialHymn && offlineHymn) {
+            setHymn(offlineHymn);
+          }
+          setLoadingOffline(false);
+        }
       }
-      setLoadingOffline(false);
     }
 
     void hydrateFromIndexedDb();
@@ -138,20 +143,15 @@ export function HymnReaderClient({
     });
   }
 
-  async function handleToggleBookmark() {
-    const nextBookmarks = await toggleHymnBookmark(hymnNumber);
-    setIsBookmarked(nextBookmarks.includes(hymnNumber));
-  }
-
   const backControl = onBackToCatalog ? (
     <Button variant="secondary" size="md" onClick={onBackToCatalog}>
       <ArrowLeft aria-hidden="true" className="size-4" />
-      <span>Back to Hymnal</span>
+      <span>{backLabel}</span>
     </Button>
   ) : (
     <ButtonLink href="/hymns" variant="secondary" size="md">
       <ArrowLeft aria-hidden="true" className="size-4" />
-      <span>Back to Hymnal</span>
+      <span>{backLabel}</span>
     </ButtonLink>
   );
 
@@ -324,19 +324,20 @@ export function HymnReaderClient({
                 </button>
               </div>
 
-              <Button
-                variant={isBookmarked ? "gold" : "secondary"}
-                size="md"
-                onClick={() => void handleToggleBookmark()}
-                aria-pressed={isBookmarked}
-                className="min-h-11"
-              >
-                <Bookmark
-                  aria-hidden="true"
-                  className={`size-4 ${isBookmarked ? "fill-current" : ""}`}
-                />
-                <span>{isBookmarked ? "Saved" : "Save"}</span>
-              </Button>
+              <BookmarkButton
+                kind="hymn"
+                slugOrNumber={String(hymn.hymn_number)}
+                title={hymn.title_en}
+                subtitle={`Hymn #${hymn.hymn_number}${
+                  hymn.author
+                    ? ` · ${hymn.author}`
+                    : hymn.title_yo
+                      ? ` · ${normalizeYorubaDisplay(hymn.title_yo)}`
+                      : ""
+                }`}
+                href={`/hymns/${hymn.hymn_number}`}
+                variant="toolbar"
+              />
 
               <a
                 href={whatsappUrl}

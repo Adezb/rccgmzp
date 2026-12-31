@@ -1449,4 +1449,251 @@ describe("Live Supabase RLS, GRANT & get_public_testimonies RPC enforcement (pea
       await cleanupE2EData(adminClient);
     }
   }, 20000);
+
+  it("enforces Sprint 3C amen_reactions isolation (0014), forged amen_count block, atomic toggle_amen_reaction RPC, concurrency safety & delete cleanup", async () => {
+    const runId = Date.now().toString(36);
+    const voterA = "a".repeat(64);
+    const voterB = "b".repeat(64);
+    const voterC = "c".repeat(64);
+    const fakeId = "00000000-0000-4000-8000-000000000000";
+
+    // 1. Anon has ZERO access to amen_reactions, toggle_amen_reaction RPC, or UPDATE on sermons/testimonies
+    const [
+      anonSelectReactions,
+      anonInsertReactions,
+      anonUpdateReactions,
+      anonDeleteReactions,
+      anonToggleRpc,
+      anonSermonUpdate,
+      anonTestimonyUpdate,
+      anonForgedAmenInsert,
+    ] = await Promise.all([
+      anonClient.from("amen_reactions").select("*").limit(1),
+      anonClient.from("amen_reactions").insert({
+        target_type: "sermon",
+        target_id: fakeId,
+        voter_hash: voterA,
+      }),
+      anonClient
+        .from("amen_reactions")
+        .update({ voter_hash: voterB })
+        .eq("target_id", fakeId),
+      anonClient.from("amen_reactions").delete().eq("target_id", fakeId),
+      anonClient.rpc("toggle_amen_reaction", {
+        p_target_type: "sermon",
+        p_target_id: fakeId,
+        p_voter_hash: voterA,
+      }),
+      anonClient.from("sermons").update({ amen_count: 999 }).eq("id", fakeId),
+      anonClient
+        .from("testimonies")
+        .update({ amen_count: 999 })
+        .eq("id", fakeId),
+      anonClient.from("testimonies").insert({
+        author_name: `${E2E_PREFIX} Forged Amen`,
+        category: "Thanksgiving",
+        title: `${E2E_PREFIX} Forged Amen Count`,
+        body: `${E2E_PREFIX} Trying to forge initial amen_count > 0 must fail RLS.`,
+        amen_count: 50,
+        consent_read_in_service: true,
+        consent_publish_online: true,
+        status: "pending",
+        is_read_in_service: false,
+      }),
+    ]);
+
+    expect(anonSelectReactions.error?.code).toBe("42501");
+    expect(anonInsertReactions.error?.code).toBe("42501");
+    expect(anonUpdateReactions.error?.code).toBe("42501");
+    expect(anonDeleteReactions.error?.code).toBe("42501");
+    expect(anonToggleRpc.error?.code).toBe("42501");
+    expect(anonSermonUpdate.error?.code).toBe("42501");
+    expect(anonTestimonyUpdate.error?.code).toBe("42501");
+    expect(anonForgedAmenInsert.error?.code).toBe("42501");
+
+    let pubSermonId: string | null = null;
+    let draftSermonId: string | null = null;
+    let pubTestimonyId: string | null = null;
+    let pendingTestimonyId: string | null = null;
+    let serviceOnlyTestimonyId: string | null = null;
+
+    try {
+      const { data: sermonsSeg, error: segErr } = await adminClient
+        .from("word_segments")
+        .select("id")
+        .eq("slug", "sermons")
+        .single();
+      expect(segErr).toBeNull();
+
+      const { data: seededSermons, error: sermonSeedErr } = await adminClient
+        .from("sermons")
+        .insert([
+          {
+            segment_id: sermonsSeg!.id,
+            title: `${E2E_PREFIX} Amen Pub Sermon ${runId}`,
+            slug: `${E2E_SLUG_PREFIX}amen-pub-${runId}`,
+            preacher: "Pastor",
+            sermon_date: "2026-12-31",
+            devotional_text: "Published sermon for Sprint 3C Amen RPC verification.",
+            is_published: true,
+          },
+          {
+            segment_id: sermonsSeg!.id,
+            title: `${E2E_PREFIX} Amen Draft Sermon ${runId}`,
+            slug: `${E2E_SLUG_PREFIX}amen-draft-${runId}`,
+            preacher: "Pastor",
+            sermon_date: "2026-12-31",
+            devotional_text: "Draft sermon must not be toggleable via Amen RPC.",
+            is_published: false,
+          },
+        ])
+        .select("id, is_published");
+      expect(sermonSeedErr).toBeNull();
+      pubSermonId = seededSermons!.find((s) => s.is_published)!.id;
+      draftSermonId = seededSermons!.find((s) => !s.is_published)!.id;
+
+      const { data: seededTestimonies, error: testSeedErr } = await adminClient
+        .from("testimonies")
+        .insert([
+          {
+            author_name: `${E2E_PREFIX} Amen Pub Testimony`,
+            category: "Healing",
+            title: `${E2E_PREFIX} Amen Pub Testimony ${runId}`,
+            body: `${E2E_PREFIX} Approved online testimony for Amen RPC verification.`,
+            is_anonymous: true,
+            consent_read_in_service: true,
+            consent_publish_online: true,
+            status: "approved",
+          },
+          {
+            author_name: `${E2E_PREFIX} Amen Pending Testimony`,
+            category: "Healing",
+            title: `${E2E_PREFIX} Amen Pending Testimony ${runId}`,
+            body: `${E2E_PREFIX} Pending testimony must return found=false.`,
+            is_anonymous: false,
+            consent_read_in_service: true,
+            consent_publish_online: true,
+            status: "pending",
+          },
+          {
+            author_name: `${E2E_PREFIX} Amen Service Only`,
+            category: "Healing",
+            title: `${E2E_PREFIX} Amen Service Only ${runId}`,
+            body: `${E2E_PREFIX} Approved pulpit-only testimony must return found=false.`,
+            is_anonymous: false,
+            consent_read_in_service: true,
+            consent_publish_online: false,
+            status: "approved",
+          },
+        ])
+        .select("id, title");
+      expect(testSeedErr).toBeNull();
+      pubTestimonyId = seededTestimonies!.find((t) =>
+        t.title.includes("Amen Pub Testimony")
+      )!.id;
+      pendingTestimonyId = seededTestimonies!.find((t) =>
+        t.title.includes("Amen Pending Testimony")
+      )!.id;
+      serviceOnlyTestimonyId = seededTestimonies!.find((t) =>
+        t.title.includes("Amen Service Only")
+      )!.id;
+
+      // 2. Non-public targets return found=false (anti-probing)
+      const [draftProbe, pendingProbe, serviceOnlyProbe] = await Promise.all([
+        adminClient.rpc("toggle_amen_reaction", {
+          p_target_type: "sermon",
+          p_target_id: draftSermonId,
+          p_voter_hash: voterA,
+        }),
+        adminClient.rpc("toggle_amen_reaction", {
+          p_target_type: "testimony",
+          p_target_id: pendingTestimonyId,
+          p_voter_hash: voterA,
+        }),
+        adminClient.rpc("toggle_amen_reaction", {
+          p_target_type: "testimony",
+          p_target_id: serviceOnlyTestimonyId,
+          p_voter_hash: voterA,
+        }),
+      ]);
+      expect(draftProbe.data).toEqual([
+        { found: false, reacted: false, amen_count: 0 },
+      ]);
+      expect(pendingProbe.data).toEqual([
+        { found: false, reacted: false, amen_count: 0 },
+      ]);
+      expect(serviceOnlyProbe.data).toEqual([
+        { found: false, reacted: false, amen_count: 0 },
+      ]);
+
+      // 3. Atomic toggle on (0->1) and off (1->0) on published sermon
+      const toggleOn = await adminClient.rpc("toggle_amen_reaction", {
+        p_target_type: "sermon",
+        p_target_id: pubSermonId,
+        p_voter_hash: voterA,
+      });
+      expect(toggleOn.error).toBeNull();
+      expect(toggleOn.data).toEqual([
+        { found: true, reacted: true, amen_count: 1 },
+      ]);
+
+      const toggleOff = await adminClient.rpc("toggle_amen_reaction", {
+        p_target_type: "sermon",
+        p_target_id: pubSermonId,
+        p_voter_hash: voterA,
+      });
+      expect(toggleOff.error).toBeNull();
+      expect(toggleOff.data).toEqual([
+        { found: true, reacted: false, amen_count: 0 },
+      ]);
+
+      // 4. Concurrent distinct voters on testimony -> exact amen_count = 2 (zero drift)
+      const [c1, c2] = await Promise.all([
+        adminClient.rpc("toggle_amen_reaction", {
+          p_target_type: "testimony",
+          p_target_id: pubTestimonyId,
+          p_voter_hash: voterB,
+        }),
+        adminClient.rpc("toggle_amen_reaction", {
+          p_target_type: "testimony",
+          p_target_id: pubTestimonyId,
+          p_voter_hash: voterC,
+        }),
+      ]);
+      expect(c1.error).toBeNull();
+      expect(c2.error).toBeNull();
+
+      // Re-add voterA on sermon to verify sermon AFTER DELETE cleanup too
+      await adminClient.rpc("toggle_amen_reaction", {
+        p_target_type: "sermon",
+        p_target_id: pubSermonId,
+        p_voter_hash: voterA,
+      });
+
+      // Verify get_public_testimonies() returns updated amen_count = 2 with zero PII leak
+      const { data: pubRows, error: rpcErr } = await anonClient.rpc(
+        "get_public_testimonies",
+        { p_limit: 100, p_offset: 0 }
+      );
+      expect(rpcErr).toBeNull();
+      const matchedPub = (pubRows ?? []).find((r) => r.id === pubTestimonyId);
+      expect(matchedPub).toBeDefined();
+      expect(matchedPub?.amen_count).toBe(2);
+      expect(matchedPub?.display_name).toBe("Anonymous Member");
+      expect("author_name" in (matchedPub ?? {})).toBe(false);
+
+      // 5. Deleting parent sermon and testimony triggers AFTER DELETE orphan cleanup
+      await adminClient.from("sermons").delete().eq("id", pubSermonId);
+      await adminClient.from("testimonies").delete().eq("id", pubTestimonyId);
+
+      const { data: leftoverRows, error: leftoverErr } = await adminClient
+        .from("amen_reactions")
+        .select("target_id")
+        .in("target_id", [pubSermonId, pubTestimonyId]);
+      expect(leftoverErr).toBeNull();
+      expect(leftoverRows ?? []).toHaveLength(0);
+    } finally {
+      await cleanupE2EData(adminClient);
+    }
+  }, 20000);
 });

@@ -15,6 +15,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { PageHero } from "@/components/PageHero";
 import { HymnReaderClient } from "@/components/hymns/HymnReaderClient";
+import { SavedLibraryHubPill } from "@/components/study/SavedLibraryHubPill";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -261,18 +262,21 @@ export function HymnsCatalogClient({
               </Badge>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void refreshNow()}
-              disabled={!isOnline || status === "syncing"}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#0b1d3a]/20 px-3 py-1.5 text-xs font-semibold text-[#0b1d3a] hover:bg-[#f2eee6] disabled:opacity-50"
-            >
-              <RefreshCw
-                aria-hidden="true"
-                className={`size-3.5 ${status === "syncing" ? "animate-spin" : ""}`}
-              />
-              <span>Sync Now</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <SavedLibraryHubPill />
+              <button
+                type="button"
+                onClick={() => void refreshNow()}
+                disabled={!isOnline || status === "syncing"}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#0b1d3a]/20 px-3 py-1.5 text-xs font-semibold text-[#0b1d3a] hover:bg-[#f2eee6] disabled:opacity-50"
+              >
+                <RefreshCw
+                  aria-hidden="true"
+                  className={`size-3.5 ${status === "syncing" ? "animate-spin" : ""}`}
+                />
+                <span>Sync Now</span>
+              </button>
+            </div>
           </div>
 
           <search>
@@ -412,7 +416,7 @@ export function HymnsCatalogClient({
 
                       <button
                         type="button"
-                        onClick={() => void toggleBookmark(hymn.hymn_number)}
+                        onClick={() => void toggleBookmark(hymn.hymn_number, hymn)}
                         aria-label={
                           isSaved
                             ? `Remove Hymn #${hymn.hymn_number} from saved`

@@ -14,6 +14,7 @@ const CORE_WARM_ROUTES = [
   "/contact",
   "/prayer-request",
   "/welcome",
+  "/saved",
 ] as const;
 
 type NetworkInfo = { saveData?: boolean };

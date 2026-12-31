@@ -9,6 +9,7 @@ const FOOTER_LINKS = [
   { href: "/departments", label: "Departments" },
   { href: "/sermons", label: "Sermons" },
   { href: "/hymns", label: "Hymns" },
+  { href: "/saved", label: "My Saved & Notes" },
   { href: "/events", label: "Events" },
   { href: "/testimonies", label: "Testimonies" },
   { href: "/give", label: "Online Giving" },

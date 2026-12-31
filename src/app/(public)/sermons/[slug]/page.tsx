@@ -283,10 +283,13 @@ export default async function SermonDetailPage({
       ) : null}
 
       <WordReaderShell
+        sermonId={sermon.id}
         slug={sermon.slug}
         title={sermon.title}
+        preacher={sermon.preacher}
         segmentName={segmentName}
         sermonDate={sermon.sermon_date}
+        initialAmenCount={sermon.amen_count ?? 0}
         memoryVerse={sermon.memory_verse}
         scriptureReference={sermon.scripture_reference}
       >
