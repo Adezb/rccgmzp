@@ -1,5 +1,8 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import type {
+  Database,
+  HymnPickerOption,
   HymnPublicRecord,
   HymnRow,
   HymnStanza,
@@ -182,4 +185,109 @@ export async function getPublishedHymnByNumber(
 
   if (error || !data) return null;
   return mapHymnRowToPublicRecord(data);
+}
+
+export interface AdminHymnPickerResult {
+  options: HymnPickerOption[];
+  loadError: string | null;
+}
+
+/**
+ * Fetches lightweight hymn options (number, English/Yoruba title, publish status)
+ * for the admin SermonForm picker, ensuring an already-linked unpublished hymn remains selectable
+ * and surfacing an explicit loadError if any page query fails.
+ */
+export async function getAdminHymnPickerOptions(
+  supabase: SupabaseClient<Database>,
+  ensureHymnNumber?: number | null
+): Promise<AdminHymnPickerResult> {
+  try {
+    const options: HymnPickerOption[] = [];
+    let lastHymnNumber = 0;
+    let loadError: string | null = null;
+
+    while (lastHymnNumber < MAX_HYMN_NUMBER) {
+      const baseQuery = supabase
+        .from("hymns")
+        .select("hymn_number, title_en, title_yo, is_published")
+        .eq("is_published", true);
+
+      const { data, error } = await (
+        lastHymnNumber > 0
+          ? baseQuery.gt("hymn_number", lastHymnNumber)
+          : baseQuery
+      )
+        .order("hymn_number", { ascending: true })
+        .limit(HYMNS_PAGE_SIZE);
+
+      if (error || !data) {
+        loadError = error?.message || "Could not load the hymnal catalog.";
+        break;
+      }
+
+      if (data.length === 0) {
+        break;
+      }
+
+      for (const row of data) {
+        options.push({
+          hymn_number: row.hymn_number,
+          title_en: row.title_en,
+          title_yo: row.title_yo,
+          is_published: row.is_published,
+        });
+      }
+
+      const lastRow = data[data.length - 1];
+      if (!lastRow || lastRow.hymn_number <= lastHymnNumber) {
+        break;
+      }
+      lastHymnNumber = lastRow.hymn_number;
+    }
+
+    if (
+      typeof ensureHymnNumber === "number" &&
+      Number.isInteger(ensureHymnNumber) &&
+      ensureHymnNumber > 0 &&
+      !options.some((item) => item.hymn_number === ensureHymnNumber)
+    ) {
+      try {
+        const { data: linkedRow, error: linkedError } = await supabase
+          .from("hymns")
+          .select("hymn_number, title_en, title_yo, is_published")
+          .eq("hymn_number", ensureHymnNumber)
+          .maybeSingle();
+
+        if (linkedError && !loadError) {
+          loadError =
+            linkedError.message || "Could not load the attached hymn details.";
+        } else if (linkedRow) {
+          options.push({
+            hymn_number: linkedRow.hymn_number,
+            title_en: linkedRow.title_en,
+            title_yo: linkedRow.title_yo,
+            is_published: linkedRow.is_published,
+          });
+          options.sort((a, b) => a.hymn_number - b.hymn_number);
+        }
+      } catch (err) {
+        if (!loadError) {
+          loadError =
+            err instanceof Error
+              ? err.message
+              : "Could not load the attached hymn details.";
+        }
+      }
+    }
+
+    return { options, loadError };
+  } catch (err) {
+    return {
+      options: [],
+      loadError:
+        err instanceof Error
+          ? err.message
+          : "Could not load the hymnal catalog.",
+    };
+  }
 }

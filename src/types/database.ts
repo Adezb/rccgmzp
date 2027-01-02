@@ -531,6 +531,7 @@ export type Database = {
           devotional_text: string;
           id: string;
           is_published: boolean;
+          linked_hymn_number: number | null;
           memory_verse: string | null;
           preacher: string;
           scripture_reference: string | null;
@@ -552,6 +553,7 @@ export type Database = {
           devotional_text: string;
           id?: string;
           is_published?: boolean;
+          linked_hymn_number?: number | null;
           memory_verse?: string | null;
           preacher: string;
           scripture_reference?: string | null;
@@ -573,6 +575,7 @@ export type Database = {
           devotional_text?: string;
           id?: string;
           is_published?: boolean;
+          linked_hymn_number?: number | null;
           memory_verse?: string | null;
           preacher?: string;
           scripture_reference?: string | null;
@@ -590,6 +593,13 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "admin_profiles";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sermons_linked_hymn_number_fkey";
+            columns: ["linked_hymn_number"];
+            isOneToOne: false;
+            referencedRelation: "hymns";
+            referencedColumns: ["hymn_number"];
           },
           {
             foreignKeyName: "sermons_segment_id_fkey";
@@ -939,6 +949,21 @@ export type FirstTimerWithHandler = FirstTimer & {
 export interface HymnStanza {
   number: number;
   lines: string[];
+}
+
+export interface HymnPickerOption {
+  hymn_number: number;
+  title_en: string;
+  title_yo: string | null;
+  is_published?: boolean;
+}
+
+export interface LinkedHymnSummary {
+  hymn_number: number;
+  title_en: string;
+  title_yo: string | null;
+  author: string | null;
+  first_line: string | null;
 }
 
 export interface HymnPublicRecord {

@@ -49,7 +49,8 @@ export function HymnReaderClient({
 
   useEffect(() => {
     setHymn(initialHymn);
-  }, [initialHymn]);
+    setLoadingOffline(!initialHymn);
+  }, [hymnNumber, initialHymn]);
 
   useEffect(() => {
     let active = true;

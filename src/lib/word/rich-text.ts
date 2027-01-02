@@ -6,12 +6,16 @@ export const RICH_TEXT_MAX_NODES = 2000;
 
 export type TextAlign = "left" | "center" | "right" | "justify";
 
+export type ResolvedRichTextLink =
+  | { kind: "internal"; href: string }
+  | { kind: "external"; href: string };
+
 export interface RichTextLinkMark {
   type: "link";
   attrs: {
     href: string;
-    target: "_blank";
-    rel: "noopener noreferrer";
+    target?: "_blank" | null;
+    rel?: "noopener noreferrer" | null;
   };
 }
 
@@ -110,26 +114,78 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const CANONICAL_PARISH_ORIGIN = "https://rccgmzp.com";
+const CANONICAL_PARISH_HOSTS = new Set(["rccgmzp.com", "www.rccgmzp.com"]);
+
 /**
- * Validates that a rich-text link URI uses only https:, http:, or mailto:
- * and contains no ASCII control characters or protocol-relative prefixes.
+ * Resolves a rich-text link into a normalized internal parish path (same-tab Next.js Link)
+ * or a safe external URL (new-tab anchor with noopener noreferrer). Returns null if unsafe.
  */
-export function isSafeRichTextHref(raw: string): boolean {
-  if (typeof raw !== "string") return false;
+export function resolveRichTextLink(raw: string): ResolvedRichTextLink | null {
+  if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2048) return false;
-  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return false;
-  if (trimmed.startsWith("//")) return false;
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  if (trimmed.startsWith("//")) return null;
+  if (trimmed.includes("\\")) return null;
+
+  if (trimmed.startsWith("/")) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed, CANONICAL_PARISH_ORIGIN);
+    } catch {
+      return null;
+    }
+    if (
+      parsed.origin !== CANONICAL_PARISH_ORIGIN ||
+      !parsed.pathname.startsWith("/") ||
+      parsed.pathname.startsWith("//")
+    ) {
+      return null;
+    }
+    return {
+      kind: "internal",
+      href: `${parsed.pathname}${parsed.search}${parsed.hash}`,
+    };
+  }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    return false;
+    return null;
   }
 
   const protocol = parsed.protocol.toLowerCase();
-  return protocol === "https:" || protocol === "http:" || protocol === "mailto:";
+  if (protocol !== "https:" && protocol !== "http:" && protocol !== "mailto:") {
+    return null;
+  }
+
+  if (
+    protocol === "https:" &&
+    CANONICAL_PARISH_HOSTS.has(parsed.hostname.toLowerCase()) &&
+    !parsed.port &&
+    !parsed.username &&
+    !parsed.password
+  ) {
+    if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) {
+      return null;
+    }
+    return {
+      kind: "internal",
+      href: `${parsed.pathname}${parsed.search}${parsed.hash}`,
+    };
+  }
+
+  return { kind: "external", href: trimmed };
+}
+
+/**
+ * Validates that a rich-text link URI is either a safe internal parish path
+ * (e.g. /hymns/409) or an allowed https:, http:, or mailto: URL.
+ */
+export function isSafeRichTextHref(raw: string): boolean {
+  return resolveRichTextLink(raw) !== null;
 }
 
 function normalizeTextAlign(
@@ -202,11 +258,13 @@ function normalizeMarks(
       if (Object.keys(rest).length > 0) {
         return { ok: false, error: "Unsupported link attribute." };
       }
-      if (typeof href !== "string" || !isSafeRichTextHref(href)) {
+      const resolved =
+        typeof href === "string" ? resolveRichTextLink(href) : null;
+      if (!resolved) {
         return {
           ok: false,
           error:
-            "Link URLs must use a valid https://, http://, or mailto: address.",
+            "Link URLs must be a safe internal parish path (e.g. /hymns/409) or a valid https://, http://, or mailto: address.",
         };
       }
       if (
@@ -234,14 +292,23 @@ function normalizeMarks(
         return { ok: false, error: "Invalid link title attribute." };
       }
 
-      normalized.push({
-        type: "link",
-        attrs: {
-          href: href.trim(),
-          target: "_blank",
-          rel: "noopener noreferrer",
-        },
-      });
+      if (resolved.kind === "internal") {
+        normalized.push({
+          type: "link",
+          attrs: {
+            href: resolved.href,
+          },
+        });
+      } else {
+        normalized.push({
+          type: "link",
+          attrs: {
+            href: resolved.href,
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+        });
+      }
       continue;
     }
 
@@ -785,7 +852,7 @@ export function plainTextToRichTextDoc(plainText: string): RichTextDoc {
 
 /**
  * Builds a clean WhatsApp share link containing the segment name, title,
- * optional memory verse & scripture reference, and canonical /sermons/[slug] URL.
+ * optional memory verse, scripture reference, linked hymn, and canonical /sermons/[slug] URL.
  */
 export function buildWordWhatsAppShareUrl(options: {
   segmentName: string;
@@ -793,6 +860,7 @@ export function buildWordWhatsAppShareUrl(options: {
   slug: string;
   memoryVerse?: string | null;
   scriptureReference?: string | null;
+  linkedHymn?: { number: number; title: string } | null;
   siteUrl?: string;
 }): string {
   const baseUrl = (options.siteUrl ?? DEFAULT_SITE_URL).replace(/\/+$/, "");
@@ -806,6 +874,16 @@ export function buildWordWhatsAppShareUrl(options: {
   }
   if (options.memoryVerse?.trim()) {
     lines.push(`Memory Verse: "${options.memoryVerse.trim()}"`);
+  }
+  if (
+    options.linkedHymn &&
+    Number.isInteger(options.linkedHymn.number) &&
+    options.linkedHymn.number > 0 &&
+    options.linkedHymn.title.trim()
+  ) {
+    lines.push(
+      `Hymn: ${options.linkedHymn.number} — ${options.linkedHymn.title.trim()}`
+    );
   }
 
   lines.push("Read on RCCG Mount Zion Parish:");

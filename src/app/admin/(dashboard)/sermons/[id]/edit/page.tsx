@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { updateSermonAction } from "@/app/admin/(dashboard)/sermons/actions";
 import { SermonForm } from "@/components/admin/SermonForm";
 import { requireActiveAdmin } from "@/lib/auth/admin";
+import { getAdminHymnPickerOptions } from "@/lib/hymns/queries";
 import { getOneSignalServerStatus } from "@/lib/push/onesignal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -71,6 +72,12 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
     notFound();
   }
 
+  const { options: hymnOptions, loadError: hymnsLoadError } =
+    await getAdminHymnPickerOptions(
+      supabase,
+      sermonRes.data.linked_hymn_number
+    );
+
   const boundUpdate = updateSermonAction.bind(null, sermonRes.data.id);
   const isPushConfigured = getOneSignalServerStatus().configured;
 
@@ -101,6 +108,8 @@ export default async function EditSermonPage({ params }: EditSermonPageProps) {
       <SermonForm
         action={boundUpdate}
         segments={segmentsRes.data ?? []}
+        hymns={hymnOptions}
+        hymnsLoadError={hymnsLoadError}
         initialSermon={sermonRes.data}
         isPushConfigured={isPushConfigured}
         lastNotifiedAt={lastLogRes.data?.created_at ?? null}

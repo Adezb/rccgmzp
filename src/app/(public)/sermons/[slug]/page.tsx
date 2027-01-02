@@ -24,7 +24,36 @@ import {
 import { buildPageMetadata } from "@/lib/metadata";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { toYouTubeNoCookieEmbedUrl } from "@/lib/validators/sermon";
-import type { SermonWithSegment } from "@/types/database";
+import type {
+  Json,
+  LinkedHymnSummary,
+  SermonWithSegment,
+} from "@/types/database";
+
+interface JoinedLinkedHymn {
+  hymn_number: number;
+  title_en: string;
+  title_yo: string | null;
+  author: string | null;
+  stanzas_en: Json;
+  is_published: boolean;
+}
+
+function extractFirstLineFromStanzas(stanzas: Json): string | null {
+  if (!Array.isArray(stanzas) || stanzas.length === 0) return null;
+  const firstStanza = stanzas[0];
+  if (
+    !firstStanza ||
+    typeof firstStanza !== "object" ||
+    Array.isArray(firstStanza)
+  ) {
+    return null;
+  }
+  const lines = (firstStanza as { lines?: unknown }).lines;
+  if (!Array.isArray(lines) || typeof lines[0] !== "string") return null;
+  const trimmed = lines[0].trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 export const revalidate = 60;
 
@@ -89,7 +118,9 @@ export default async function SermonDetailPage({
 
   const { data: rawSermon } = await supabase
     .from("sermons")
-    .select("*, word_segments (id, slug, name, short_label, is_active)")
+    .select(
+      "*, word_segments (id, slug, name, short_label, is_active), hymns (hymn_number, title_en, title_yo, author, stanzas_en, is_published)"
+    )
     .eq("slug", slug)
     .eq("is_published", true)
     .maybeSingle();
@@ -98,7 +129,20 @@ export default async function SermonDetailPage({
     notFound();
   }
 
-  const sermon = rawSermon as SermonWithSegment;
+  const sermon = rawSermon as SermonWithSegment & {
+    hymns?: JoinedLinkedHymn | null;
+  };
+  const joinedHymn = sermon.hymns;
+  const linkedHymn: LinkedHymnSummary | null =
+    joinedHymn && joinedHymn.is_published !== false
+      ? {
+          hymn_number: joinedHymn.hymn_number,
+          title_en: joinedHymn.title_en,
+          title_yo: joinedHymn.title_yo,
+          author: joinedHymn.author,
+          first_line: extractFirstLineFromStanzas(joinedHymn.stanzas_en),
+        }
+      : null;
   const segmentName = sermon.word_segments?.name ?? "Sermons";
   const segmentShortLabel = sermon.word_segments?.short_label ?? "Sermons";
   const segmentHref = sermon.word_segments?.slug
@@ -292,6 +336,7 @@ export default async function SermonDetailPage({
         initialAmenCount={sermon.amen_count ?? 0}
         memoryVerse={sermon.memory_verse}
         scriptureReference={sermon.scripture_reference}
+        linkedHymn={linkedHymn}
       >
         <RichTextRenderer
           contentJson={sermon.content_json}

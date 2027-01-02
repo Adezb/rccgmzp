@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Headphones,
+  Music,
   Search,
   Sparkles,
   Video,
@@ -242,6 +243,11 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
                       {dailySpotlight.scripture_reference}
                     </Badge>
                   ) : null}
+                  {dailySpotlight.linked_hymn_number ? (
+                    <Badge tone="gold" icon={<Music className="size-3.5" />}>
+                      Hymn {dailySpotlight.linked_hymn_number}
+                    </Badge>
+                  ) : null}
                 </div>
 
                 <h2 className="font-display text-2xl font-bold text-[#0b1d3a] sm:text-3xl">
@@ -437,6 +443,14 @@ export default async function SermonsPage({ searchParams }: SermonsPageProps) {
                                   icon={<Headphones className="size-3" />}
                                 >
                                   MP3
+                                </Badge>
+                              ) : null}
+                              {sermon.linked_hymn_number ? (
+                                <Badge
+                                  tone="gold"
+                                  icon={<Music className="size-3" />}
+                                >
+                                  Hymn {sermon.linked_hymn_number}
                                 </Badge>
                               ) : null}
                             </div>

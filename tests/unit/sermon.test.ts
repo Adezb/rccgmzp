@@ -29,6 +29,7 @@ import {
   isSafeRichTextHref,
   parseSerializedRichTextJson,
   plainTextToRichTextDoc,
+  resolveRichTextLink,
   RICH_TEXT_MAX_BYTES,
   validateAndNormalizeRichTextDoc,
 } from "@/lib/word/rich-text";
@@ -54,7 +55,55 @@ describe("sermonFormSchema (ADR-0004 optional media)", () => {
       expect(parsed.data.youtube_url).toBeNull();
       expect(parsed.data.cover_image_url).toBeNull();
       expect(parsed.data.audio_mp3_url).toBeNull();
+      expect(parsed.data.linked_hymn_number).toBeNull();
       expect(parsed.data.is_published).toBe(true);
+    }
+  });
+
+  it("validates optional linked_hymn_number cleanly (integer, blank to null, rejects invalid)", () => {
+    const base = {
+      title: "Trust and Obey",
+      preacher: "Pastor",
+      sermon_date: "2026-12-22",
+      devotional_text:
+        "When we walk with the Lord in the light of His Word, what a glory He sheds on our way.",
+    };
+
+    const withStringNumber = sermonFormSchema.safeParse({
+      ...base,
+      linked_hymn_number: "409",
+    });
+    expect(withStringNumber.success).toBe(true);
+    if (withStringNumber.success) {
+      expect(withStringNumber.data.linked_hymn_number).toBe(409);
+    }
+
+    const withInt = sermonFormSchema.safeParse({
+      ...base,
+      linked_hymn_number: 12,
+    });
+    expect(withInt.success).toBe(true);
+    if (withInt.success) {
+      expect(withInt.data.linked_hymn_number).toBe(12);
+    }
+
+    for (const emptyVal of ["", "   ", null, undefined]) {
+      const res = sermonFormSchema.safeParse({
+        ...base,
+        linked_hymn_number: emptyVal,
+      });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.linked_hymn_number).toBeNull();
+      }
+    }
+
+    for (const badVal of [0, -5, "-5", 409.5, "409.5", "abc", 10000]) {
+      const res = sermonFormSchema.safeParse({
+        ...base,
+        linked_hymn_number: badVal,
+      });
+      expect(res.success).toBe(false);
     }
   });
 
@@ -238,6 +287,23 @@ describe("Sprint 2A: Rich-Text Tiptap v3 AST validation, sanitization & Word Hub
               ],
             },
             { type: "hardBreak" },
+            {
+              type: "text",
+              text: "Hymn 409",
+              marks: [{ type: "link", attrs: { href: "/hymns/409" } }],
+            },
+            { type: "hardBreak" },
+            {
+              type: "text",
+              text: "External Bible",
+              marks: [
+                {
+                  type: "link",
+                  attrs: { href: "https://www.biblegateway.com/passage/?search=Psalm+23" },
+                },
+              ],
+            },
+            { type: "hardBreak" },
             { type: "text", text: "Stay anchored in prayer." },
           ],
         },
@@ -290,7 +356,24 @@ describe("Sprint 2A: Rich-Text Tiptap v3 AST validation, sanitization & Word Hub
             {
               type: "link",
               attrs: {
-                href: "https://rccgmzp.com/sermons",
+                href: "/sermons",
+              },
+            },
+          ],
+        });
+        expect(para.content?.[3]).toEqual({
+          type: "text",
+          text: "Hymn 409",
+          marks: [{ type: "link", attrs: { href: "/hymns/409" } }],
+        });
+        expect(para.content?.[5]).toEqual({
+          type: "text",
+          text: "External Bible",
+          marks: [
+            {
+              type: "link",
+              attrs: {
+                href: "https://www.biblegateway.com/passage/?search=Psalm+23",
                 target: "_blank",
                 rel: "noopener noreferrer",
               },
@@ -315,20 +398,73 @@ describe("Sprint 2A: Rich-Text Tiptap v3 AST validation, sanitization & Word Hub
 
       const plain = extractPlainTextFromRichText(res.doc);
       expect(plain).toContain("Walking in Victory");
-      expect(plain).toContain("RCCG Mount Zion Parish\nStay anchored in prayer.");
+      expect(plain).toContain("RCCG Mount Zion Parish\nHymn 409\nExternal Bible\nStay anchored in prayer.");
     }
   });
 
-  it("blocks unsafe link protocols, disallowed nodes, deep nesting, and >200 KB payloads", () => {
+  it("resolves internal parish paths & canonical hosts to same-tab links, keeps externals new-tab, and blocks unsafe URIs", () => {
+    // Internal paths & canonical parish hosts
+    expect(resolveRichTextLink("/hymns/409")).toEqual({
+      kind: "internal",
+      href: "/hymns/409",
+    });
+    expect(resolveRichTextLink("/sermons/gratitude?tab=1#notes")).toEqual({
+      kind: "internal",
+      href: "/sermons/gratitude?tab=1#notes",
+    });
+    expect(resolveRichTextLink("https://rccgmzp.com/hymns/409")).toEqual({
+      kind: "internal",
+      href: "/hymns/409",
+    });
+    expect(resolveRichTextLink("https://www.rccgmzp.com/events")).toEqual({
+      kind: "internal",
+      href: "/events",
+    });
+    expect(resolveRichTextLink("https://rccgmzp.com")).toEqual({
+      kind: "internal",
+      href: "/",
+    });
+
+    // External URLs
+    expect(resolveRichTextLink("https://bible.com/bible/1/PSA.23")).toEqual({
+      kind: "external",
+      href: "https://bible.com/bible/1/PSA.23",
+    });
+    expect(resolveRichTextLink("https://rccgmzp.com.evil.com/hymns/409")).toEqual({
+      kind: "external",
+      href: "https://rccgmzp.com.evil.com/hymns/409",
+    });
+    expect(resolveRichTextLink("http://localhost:3000/sermons")).toEqual({
+      kind: "external",
+      href: "http://localhost:3000/sermons",
+    });
+    expect(resolveRichTextLink("mailto:prayer@rccgmzp.com")).toEqual({
+      kind: "external",
+      href: "mailto:prayer@rccgmzp.com",
+    });
+
+    expect(isSafeRichTextHref("/hymns/409")).toBe(true);
     expect(isSafeRichTextHref("https://rccgmzp.com")).toBe(true);
     expect(isSafeRichTextHref("http://localhost:3000/sermons")).toBe(true);
     expect(isSafeRichTextHref("mailto:prayer@rccgmzp.com")).toBe(true);
 
-    expect(isSafeRichTextHref("javascript:alert(1)")).toBe(false);
-    expect(isSafeRichTextHref("  JaVaScRiPt:alert(1)")).toBe(false);
-    expect(isSafeRichTextHref("data:text/html,<script>alert(1)</script>")).toBe(false);
-    expect(isSafeRichTextHref("vbscript:msgbox(1)")).toBe(false);
-    expect(isSafeRichTextHref("//evil.example.com")).toBe(false);
+    // Rejected unsafe URIs & open-redirect attempts
+    for (const unsafe of [
+      "//evil.example.com",
+      "/\\evil.com",
+      "\\evil.com",
+      "https://rccgmzp.com//evil.com",
+      "javascript:alert(1)",
+      "  JaVaScRiPt:alert(1)",
+      "java\tscript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "hymns/409",
+    ]) {
+      expect(isSafeRichTextHref(unsafe)).toBe(false);
+      expect(resolveRichTextLink(unsafe)).toBeNull();
+    }
 
     const xssDoc = {
       type: "doc",
@@ -586,7 +722,21 @@ describe("Sprint 2A: Rich-Text Tiptap v3 AST validation, sanitization & Word Hub
     expect(decoded).toContain("*Daily Devotionals* — Grace Abounds");
     expect(decoded).toContain("Scripture: 2 Corinthians 12:9");
     expect(decoded).toContain('Memory Verse: "My grace is sufficient for thee."');
+    expect(decoded).not.toContain("Hymn:");
     expect(decoded).toContain("https://rccgmzp.com/sermons/grace-abounds");
+
+    const waUrlWithHymn = buildWordWhatsAppShareUrl({
+      segmentName: "Daily Devotionals",
+      title: "Grace Abounds",
+      slug: "grace-abounds",
+      memoryVerse: "My grace is sufficient for thee.",
+      scriptureReference: "2 Corinthians 12:9",
+      linkedHymn: { number: 409, title: "When We Walk with the Lord" },
+      siteUrl: "https://rccgmzp.com",
+    });
+    const decodedWithHymn = decodeURIComponent(waUrlWithHymn);
+    expect(decodedWithHymn).toContain("Hymn: 409 — When We Walk with the Lord");
+    expect(decodedWithHymn).toContain("https://rccgmzp.com/sermons/grace-abounds");
   });
 
   it("accepts devotional fields with nullable scripture_reference and enforces >= 20 plain-text chars inside content_json", () => {

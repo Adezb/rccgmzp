@@ -27,6 +27,7 @@ function parseFormPayload(formData: FormData) {
     scripture_reference: formData.get("scripture_reference"),
     memory_verse: formData.get("memory_verse"),
     attribution: formData.get("attribution"),
+    linked_hymn_number: formData.get("linked_hymn_number"),
     sermon_date: formData.get("sermon_date"),
     // Never persist client-supplied plain text unchanged; always derive from validated content_json.
     devotional_text: "",
@@ -236,6 +237,7 @@ export async function createSermonAction(
         scripture_reference: parsed.data.scripture_reference,
         memory_verse: parsed.data.memory_verse,
         attribution: parsed.data.attribution,
+        linked_hymn_number: parsed.data.linked_hymn_number,
         sermon_date: parsed.data.sermon_date,
         devotional_text: parsed.data.devotional_text,
         content_json: parsed.data.content_json as unknown as Json,
@@ -286,6 +288,18 @@ export async function createSermonAction(
       attempt += 1;
       targetSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
       continue;
+    }
+
+    if (
+      error?.code === "23503" &&
+      `${error.message ?? ""} ${error.details ?? ""}`.includes("linked_hymn_number")
+    ) {
+      return {
+        error: "Selected hymn could not be found in the hymnal.",
+        fieldErrors: {
+          linked_hymn_number: ["Please choose an existing hymn from the hymnal."],
+        },
+      };
     }
 
     return { error: error?.message || "Could not save entry." };
@@ -350,6 +364,7 @@ export async function updateSermonAction(
       scripture_reference: parsed.data.scripture_reference,
       memory_verse: parsed.data.memory_verse,
       attribution: parsed.data.attribution,
+      linked_hymn_number: parsed.data.linked_hymn_number,
       sermon_date: parsed.data.sermon_date,
       devotional_text: parsed.data.devotional_text,
       content_json: parsed.data.content_json as unknown as Json,
@@ -365,6 +380,17 @@ export async function updateSermonAction(
       return {
         error: "Another entry already uses this URL slug.",
         fieldErrors: { slug: ["Choose a unique URL slug."] },
+      };
+    }
+    if (
+      error.code === "23503" &&
+      `${error.message ?? ""} ${error.details ?? ""}`.includes("linked_hymn_number")
+    ) {
+      return {
+        error: "Selected hymn could not be found in the hymnal.",
+        fieldErrors: {
+          linked_hymn_number: ["Please choose an existing hymn from the hymnal."],
+        },
       };
     }
     return { error: error.message || "Could not update entry." };

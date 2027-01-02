@@ -140,6 +140,29 @@ const optionalAttribution = optionalTrimmed.refine(
   { message: "Attribution cannot exceed 160 characters." }
 );
 
+const optionalLinkedHymnNumber = z.preprocess(
+  (val) => {
+    if (val === undefined || val === null) return null;
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed.length === 0) return null;
+      if (/^\d+$/.test(trimmed)) {
+        return Number.parseInt(trimmed, 10);
+      }
+      return trimmed;
+    }
+    return val;
+  },
+  z
+    .number({
+      invalid_type_error: "Attached hymn must be a valid hymn number.",
+    })
+    .int("Attached hymn must be a whole hymn number.")
+    .min(1, "Attached hymn number must be at least 1.")
+    .max(9999, "Attached hymn number cannot exceed 9999.")
+    .nullable()
+);
+
 const rawSermonFormSchema = z.object({
   segment_id: optionalUuid,
   title: z
@@ -161,6 +184,7 @@ const rawSermonFormSchema = z.object({
   scripture_reference: optionalScriptureReference,
   memory_verse: optionalMemoryVerse,
   attribution: optionalAttribution,
+  linked_hymn_number: optionalLinkedHymnNumber,
   sermon_date: z
     .string()
     .trim()
@@ -187,6 +211,7 @@ export interface ValidatedSermonFormValues {
   scripture_reference: string | null;
   memory_verse: string | null;
   attribution: string | null;
+  linked_hymn_number: number | null;
   sermon_date: string;
   devotional_text: string;
   content_json: RichTextDoc | null;
@@ -285,6 +310,7 @@ export const sermonFormSchema = rawSermonFormSchema.transform(
       scripture_reference: data.scripture_reference,
       memory_verse: data.memory_verse,
       attribution: data.attribution,
+      linked_hymn_number: data.linked_hymn_number,
       sermon_date: data.sermon_date,
       devotional_text: effectivePlainText,
       content_json: normalizedDoc,

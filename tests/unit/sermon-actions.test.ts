@@ -201,6 +201,27 @@ describe("createSermonAction & updateSermonAction server-side plain-text derivat
     expect(insertedPayloads[0]?.devotional_text).toBe(expectedPlainText);
     expect(insertedPayloads[0]?.devotional_text).not.toBe("");
     expect(insertedPayloads[0]?.devotional_text).not.toContain("Tampered");
+    expect(insertedPayloads[0]?.linked_hymn_number).toBeNull();
+  });
+
+  it("persists linked_hymn_number on create and allows clearing it to null on update", async () => {
+    const createForm = buildSermonFormData({ linked_hymn_number: "409" });
+    await expect(createSermonAction({}, createForm)).rejects.toThrow(
+      "NEXT_REDIRECT"
+    );
+    expect(insertedPayloads).toHaveLength(1);
+    expect(insertedPayloads[0]?.linked_hymn_number).toBe(409);
+
+    const clearForm = buildSermonFormData({ linked_hymn_number: "" });
+    await expect(
+      updateSermonAction(
+        "33333333-3333-4333-8333-333333333333",
+        {},
+        clearForm
+      )
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(updatedPayloads).toHaveLength(1);
+    expect(updatedPayloads[0]?.linked_hymn_number).toBeNull();
   });
 
   it("derives and writes non-empty devotional_text from validated content_json in updateSermonAction", async () => {

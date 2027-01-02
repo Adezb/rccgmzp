@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SermonForm } from "@/components/admin/SermonForm";
 import { requireActiveAdmin } from "@/lib/auth/admin";
+import { getAdminHymnPickerOptions } from "@/lib/hymns/queries";
 import { getOneSignalServerStatus } from "@/lib/push/onesignal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSermonAction } from "../actions";
@@ -18,11 +19,16 @@ export default async function NewSermonPage({
   const params = await searchParams;
   const supabase = await createSupabaseServerClient();
 
-  const { data: segments, error: segmentsError } = await supabase
-    .from("word_segments")
-    .select("*")
-    .order("sort_order", { ascending: true })
-    .order("name", { ascending: true });
+  const [segmentsRes, hymnsRes] = await Promise.all([
+    supabase
+      .from("word_segments")
+      .select("*")
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+    getAdminHymnPickerOptions(supabase),
+  ]);
+  const { data: segments, error: segmentsError } = segmentsRes;
+  const { options: hymnOptions, loadError: hymnsLoadError } = hymnsRes;
 
   if (segmentsError) {
     return (
@@ -88,6 +94,8 @@ export default async function NewSermonPage({
       <SermonForm
         action={createSermonAction}
         segments={segmentList}
+        hymns={hymnOptions}
+        hymnsLoadError={hymnsLoadError}
         defaultSegmentId={defaultSegmentId}
         isPushConfigured={isPushConfigured}
         submitLabel="Save Entry"

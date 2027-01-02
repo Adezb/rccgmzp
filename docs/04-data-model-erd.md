@@ -34,6 +34,7 @@ erDiagram
         text scripture_reference
         text memory_verse
         text attribution
+        int linked_hymn_number FK
         date sermon_date
         text devotional_text
         jsonb content_json
@@ -219,6 +220,7 @@ erDiagram
     ADMIN_PROFILES ||--o{ PUSH_NOTIFICATION_LOGS : "dispatches"
     ADMIN_PROFILES ||--o{ FIRST_TIMERS : "follows_up"
     HYMNS ||--o{ LIVE_PROJECTION_STATE : "projects"
+    HYMNS ||--o{ SERMONS : "attached_to"
 ```
 
 ---
@@ -297,7 +299,7 @@ Every table uses **separate policies explicitly scoped `TO anon` and `TO authent
 - `public.cleanup_amen_reactions_on_delete()` (`AFTER DELETE`, `SECURITY DEFINER`, `SET search_path = ''`, `EXECUTE` revoked from `PUBLIC, anon, authenticated`) attached as `trg_sermons_cleanup_amen_reactions` and `trg_testimonies_cleanup_amen_reactions` to purge orphaned `public.amen_reactions` rows whenever a sermon or testimony is deleted.
 - `public.toggle_amen_reaction(p_target_type, p_target_id, p_voter_hash)` (`SECURITY DEFINER`, `SET search_path = ''`, `EXECUTE` granted solely to `service_role`) locks publicly visible `sermons` / `testimonies` rows `FOR UPDATE`, preventing draft/pending probing and race-condition counter drift.
 - `public.live_projection_state` is added to publication `supabase_realtime` (`id = 1` singleton row), enforcing `slide_type IN ('title', 'stanza', 'chorus', 'notice', 'custom', 'video', 'anthem')` (reusing `stanza_index` `0..8` for the built-in 9-slide Church Anthem), `qr_overlay IN ('none', 'hymns', 'give', 'testimonies', 'welcome')`, and `font_scale IN ('normal', 'large', 'xlarge', 'xxlarge')`.
-- B-tree indexes: `word_segments(sort_order ASC, name ASC) WHERE is_active = true`, `word_segments(sort_order ASC, name ASC)`, `sermons(segment_id, is_published, sermon_date DESC)`, `sermons(is_published, sermon_date DESC)`, `events(is_published, start_at)`, `gallery_items(is_published, display_order, created_at DESC)`, `hymns(hymn_number ASC) WHERE is_published = true`, `hymns(is_published, updated_at DESC)`, `hymns(created_by)`, `live_projection_state(active_hymn_number)`, `live_projection_state(updated_by)`, `testimonies(status, consent_publish_online, created_at DESC)`, `testimonies(status, consent_read_in_service, is_read_in_service)`, `prayer_requests(status, created_at DESC)`, `contact_messages(status, created_at DESC)`, `first_timers(follow_up_status, visit_date DESC, created_at DESC)`, `first_timers(needs_counseling, follow_up_status) WHERE needs_counseling = true`, `first_timers(birth_month, birth_day) WHERE birth_month IS NOT NULL`, `first_timers(handled_by) WHERE handled_by IS NOT NULL`, `push_notification_logs(created_at DESC)`, `push_notification_logs(source_type, source_id, created_at DESC) WHERE source_id IS NOT NULL`, `push_notification_logs(sent_by) WHERE sent_by IS NOT NULL`, `private.rate_limits(window_start)`.
+- B-tree indexes: `word_segments(sort_order ASC, name ASC) WHERE is_active = true`, `word_segments(sort_order ASC, name ASC)`, `sermons(segment_id, is_published, sermon_date DESC)`, `sermons(linked_hymn_number) WHERE linked_hymn_number IS NOT NULL`, `sermons(is_published, sermon_date DESC)`, `events(is_published, start_at)`, `gallery_items(is_published, display_order, created_at DESC)`, `hymns(hymn_number ASC) WHERE is_published = true`, `hymns(is_published, updated_at DESC)`, `hymns(created_by)`, `live_projection_state(active_hymn_number)`, `live_projection_state(updated_by)`, `testimonies(status, consent_publish_online, created_at DESC)`, `testimonies(status, consent_read_in_service, is_read_in_service)`, `prayer_requests(status, created_at DESC)`, `contact_messages(status, created_at DESC)`, `first_timers(follow_up_status, visit_date DESC, created_at DESC)`, `first_timers(needs_counseling, follow_up_status) WHERE needs_counseling = true`, `first_timers(birth_month, birth_day) WHERE birth_month IS NOT NULL`, `first_timers(handled_by) WHERE handled_by IS NOT NULL`, `push_notification_logs(created_at DESC)`, `push_notification_logs(source_type, source_id, created_at DESC) WHERE source_id IS NOT NULL`, `push_notification_logs(sent_by) WHERE sent_by IS NOT NULL`, `private.rate_limits(window_start)`.
 
 ### 5.2 Storage Buckets (`storage.buckets` + `storage.objects`)
 | Bucket ID | Public Read | Size Limit | Allowed MIME Types | Admin Policy (`storage.objects`) |

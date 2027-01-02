@@ -1,7 +1,8 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import {
-  isSafeRichTextHref,
   parseRichTextDoc,
+  resolveRichTextLink,
   type RichTextBlockNode,
   type RichTextInlineNode,
   type RichTextListChildNode,
@@ -50,13 +51,25 @@ function renderTextWithMarks(
           </u>
         );
       case "link": {
-        if (!isSafeRichTextHref(mark.attrs.href)) {
+        const resolved = resolveRichTextLink(mark.attrs.href);
+        if (!resolved) {
           return <span key={markKey}>{acc}</span>;
+        }
+        if (resolved.kind === "internal") {
+          return (
+            <Link
+              key={markKey}
+              href={resolved.href}
+              className="font-semibold text-[#16325c] underline decoration-[#9a7209] underline-offset-4 hover:text-[#0b1d3a]"
+            >
+              {acc}
+            </Link>
+          );
         }
         return (
           <a
             key={markKey}
-            href={mark.attrs.href}
+            href={resolved.href}
             target="_blank"
             rel="noopener noreferrer"
             className="font-semibold text-[#16325c] underline decoration-[#9a7209] underline-offset-4 hover:text-[#0b1d3a]"

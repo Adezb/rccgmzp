@@ -29,6 +29,7 @@ import { POST as postPresenterMediaSign } from "@/app/api/admin/presenter/media/
 import { PATCH as patchPresenterState } from "@/app/api/admin/presenter/state/route";
 import { GET as getActiveProjection } from "@/app/api/projection/active/route";
 import {
+  getAdminHymnPickerOptions,
   getCachedHymnsVersion,
   getCachedPublishedHymns,
   HymnsCatalogUnavailableError,
@@ -1752,5 +1753,137 @@ describe("Sprint 1.5c: Custom slide image_fit & image_backdrop defaults, normali
     expect(mergedFit.qr_overlay).toBe("give");
     expect(mergedFit.custom_slides[0]?.image_fit).toBe("cover");
     expect(mergedFit.custom_slides[0]?.image_backdrop).toBe("ambient_blur");
+  });
+});
+
+describe("getAdminHymnPickerOptions keyset pagination", () => {
+  it("continues paginating across capped short pages until empty page and appends ensureHymnNumber if unpublished", async () => {
+    const pages = [
+      [
+        { hymn_number: 1, title_en: "Hymn One", title_yo: null, is_published: true },
+        { hymn_number: 2, title_en: "Hymn Two", title_yo: null, is_published: true },
+      ],
+      [
+        { hymn_number: 409, title_en: "When We Walk with the Lord", title_yo: null, is_published: true },
+      ],
+      [],
+    ];
+    const seenCursors: number[] = [];
+
+    const mockSupabase = {
+      from: (table: string) => {
+        expect(table).toBe("hymns");
+        return {
+          select: () => ({
+            eq: (_col: string, val: unknown) => {
+              if (val === 777) {
+                return {
+                  maybeSingle: async () => ({
+                    data: {
+                      hymn_number: 777,
+                      title_en: "Unpublished Linked Hymn",
+                      title_yo: null,
+                      is_published: false,
+                    },
+                    error: null,
+                  }),
+                };
+              }
+
+              let cursor = 0;
+              const chain = {
+                gt: (_gtCol: string, gtVal: number) => {
+                  cursor = gtVal;
+                  return chain;
+                },
+                order: () => ({
+                  limit: async () => {
+                    seenCursors.push(cursor);
+                    const nextPage = pages.shift() ?? [];
+                    return { data: nextPage, error: null };
+                  },
+                }),
+              };
+              return chain;
+            },
+          }),
+        };
+      },
+    };
+
+    const result = await getAdminHymnPickerOptions(
+      mockSupabase as unknown as Parameters<typeof getAdminHymnPickerOptions>[0],
+      777
+    );
+
+    expect(seenCursors).toEqual([0, 2, 409]);
+    expect(result.loadError).toBeNull();
+    expect(result.options.map((h) => h.hymn_number)).toEqual([1, 2, 409, 777]);
+    expect(
+      result.options.find((h) => h.hymn_number === 777)?.is_published
+    ).toBe(false);
+  });
+
+  it("returns explicit loadError on mid-pagination failure while preserving ensureHymnNumber lookup", async () => {
+    let callCount = 0;
+    const mockSupabase = {
+      from: (table: string) => {
+        expect(table).toBe("hymns");
+        return {
+          select: () => ({
+            eq: (_col: string, val: unknown) => {
+              if (val === 409) {
+                return {
+                  maybeSingle: async () => ({
+                    data: {
+                      hymn_number: 409,
+                      title_en: "When We Walk with the Lord",
+                      title_yo: null,
+                      is_published: true,
+                    },
+                    error: null,
+                  }),
+                };
+              }
+
+              const chain = {
+                gt: () => chain,
+                order: () => ({
+                  limit: async () => {
+                    callCount += 1;
+                    if (callCount === 1) {
+                      return {
+                        data: [
+                          {
+                            hymn_number: 1,
+                            title_en: "Hymn One",
+                            title_yo: null,
+                            is_published: true,
+                          },
+                        ],
+                        error: null,
+                      };
+                    }
+                    return {
+                      data: null,
+                      error: { message: "Connection reset" },
+                    };
+                  },
+                }),
+              };
+              return chain;
+            },
+          }),
+        };
+      },
+    };
+
+    const result = await getAdminHymnPickerOptions(
+      mockSupabase as unknown as Parameters<typeof getAdminHymnPickerOptions>[0],
+      409
+    );
+
+    expect(result.loadError).toBe("Connection reset");
+    expect(result.options.map((h) => h.hymn_number)).toEqual([1, 409]);
   });
 });

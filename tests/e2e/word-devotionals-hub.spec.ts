@@ -596,7 +596,9 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
       await page.keyboard.type("Read further");
       await page.keyboard.press("Shift+Home");
       await toolbar.getByRole("button", { name: "Insert or edit link" }).click();
-      await page.getByLabel("Destination URL").fill("https://rccgmzp.com");
+      await page
+        .getByLabel("Destination URL or Parish Path")
+        .fill("https://www.biblegateway.com/");
       await page.getByRole("button", { name: "Apply Link" }).click();
       await expect(editorTextbox).toBeFocused();
       await page.keyboard.press("End");
@@ -616,13 +618,13 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
       // Collapsed selection with no active link inserts the URL as linked text instead of closing silently
       await toolbar.getByRole("button", { name: "Insert or edit link" }).click();
       await page
-        .getByLabel("Destination URL")
+        .getByLabel("Destination URL or Parish Path")
         .fill("https://rccgmzp.com/hymns");
       await page.getByRole("button", { name: "Apply Link" }).click();
       await expect(editorTextbox).toBeFocused();
-      await expect(
-        editorTextbox.locator('a[href="https://rccgmzp.com/hymns"]')
-      ).toContainText("https://rccgmzp.com/hymns");
+      await expect(editorTextbox.locator('a[href="/hymns"]')).toContainText(
+        "https://rccgmzp.com/hymns"
+      );
 
       await page.getByRole("button", { name: "Save Entry" }).click();
       await expect(page).toHaveURL(/\/admin\/sermons$/, { timeout: 15000 });
@@ -658,11 +660,17 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
       );
       await expect(readerBody.locator("u")).toContainText("Read further");
       await expect(
-        readerBody.locator('a[href="https://rccgmzp.com"]')
-      ).toHaveAttribute("rel", "noopener noreferrer");
+        readerBody.locator('a[href="https://www.biblegateway.com/"]')
+      ).toHaveAttribute("target", "_blank");
       await expect(
-        readerBody.locator('a[href="https://rccgmzp.com/hymns"]')
-      ).toContainText("https://rccgmzp.com/hymns");
+        readerBody.locator('a[href="https://www.biblegateway.com/"]')
+      ).toHaveAttribute("rel", "noopener noreferrer");
+      await expect(readerBody.locator('a[href="/hymns"]')).toContainText(
+        "https://rccgmzp.com/hymns"
+      );
+      await expect(
+        readerBody.locator('a[href="/hymns"]')
+      ).not.toHaveAttribute("target");
       await expect(readerBody.locator("blockquote")).toContainText(
         "Stand firm on the promises of God."
       );
@@ -705,6 +713,177 @@ test.describe("Sprint 2A: Word & Devotionals Hub, Segments Manager & Tiptap Rich
       expect(decodedWa).toContain(entryTitle);
       expect(decodedWa).toContain(memoryVerse);
       expect(decodedWa).toContain("/sermons/");
+
+      expect(consoleErrors).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await cleanupE2EData(adminClient);
+      if (createdUserId) {
+        await adminClient.from("admin_profiles").delete().eq("id", createdUserId);
+        await adminClient.auth.admin.deleteUser(createdUserId);
+      }
+    }
+  });
+
+  test("Attached Hymn card & same-tab internal rich-text link navigate directly to /hymns/409", async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(90000);
+
+    const { adminClient } = createTestSupabaseClients();
+    const runTag = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempEmail = `e2e-hymnlink-${runTag}@rccgmzp.test`;
+    const tempPassword = `E2e-Hymn-${runTag}!7m`;
+    const entryTitle = `${E2E_PREFIX} Trust and Obey Devotional ${runTag}`;
+    const entrySlug = `${E2E_SLUG_PREFIX}hymnlink-${runTag}`;
+
+    let createdUserId: string | null = null;
+    const { consoleErrors, pageErrors } = trackRuntimeErrors(page);
+
+    try {
+      await cleanupE2EData(adminClient);
+
+      // Read-only pre-check: confirm permanent catalog fixture Hymn 409 exists and is published
+      const { data: hymn409, error: hymn409Err } = await adminClient
+        .from("hymns")
+        .select("hymn_number, title_en, is_published")
+        .eq("hymn_number", 409)
+        .eq("is_published", true)
+        .maybeSingle();
+      if (hymn409Err || !hymn409) {
+        throw (
+          hymn409Err ??
+          new Error(
+            "Expected permanent published catalog fixture Hymn 409 to exist in public.hymns."
+          )
+        );
+      }
+      expect(hymn409.title_en).toBe("When We Walk with the Lord");
+
+      const { data: userData, error: userErr } =
+        await adminClient.auth.admin.createUser({
+          email: tempEmail,
+          password: tempPassword,
+          email_confirm: true,
+        });
+      if (userErr || !userData.user) {
+        throw userErr ?? new Error("Failed to create temp admin");
+      }
+      createdUserId = userData.user.id;
+
+      const { error: profileErr } = await adminClient
+        .from("admin_profiles")
+        .insert({
+          id: createdUserId,
+          email: tempEmail,
+          full_name: `${E2E_PREFIX} Hymn Link Admin`,
+          role: "editor",
+          is_active: true,
+        });
+      if (profileErr) throw profileErr;
+
+      // 1. Sign in as admin
+      await page.goto("/admin/login", { waitUntil: "load" });
+      await page.getByLabel("Email address").fill(tempEmail);
+      await page.getByRole("textbox", { name: "Password" }).fill(tempPassword);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await expect(page).toHaveURL(/\/admin$/, { timeout: 15000 });
+
+      // 2. Attach Hymn 409 via searchable combobox & insert internal link /hymns/409
+      await page.goto("/admin/sermons/new", { waitUntil: "load" });
+      await page.getByLabel(/^Title/i).fill(entryTitle);
+      await page.getByLabel(/Custom URL Slug/i).fill(entrySlug);
+      await page.getByLabel(/Preacher \/ Author/i).fill("Pastor-in-Charge");
+
+      const hymnInput = page.getByLabel(/Attached Hymn \(Optional\)/i);
+      await hymnInput.click();
+      await hymnInput.fill("409");
+      await page
+        .getByRole("option", { name: /Hymn 409\s*—\s*When We Walk with the Lord/i })
+        .click();
+
+      await expect(page.getByTestId("selected-hymn-pill")).toContainText(
+        "Hymn 409 — When We Walk with the Lord"
+      );
+
+      const editorTextbox = page.locator("#sermon-rich-body");
+      await editorTextbox.click();
+      await page.keyboard.type("Today we reflect on faithful obedience. Sing ");
+      const toolbar = page.getByRole("toolbar", {
+        name: "Rich-text formatting",
+      });
+      await page.keyboard.type("Hymn 409");
+      for (let i = 0; i < "Hymn 409".length; i += 1) {
+        await page.keyboard.press("Shift+ArrowLeft");
+      }
+      await toolbar.getByRole("button", { name: "Insert or edit link" }).click();
+      await page.getByLabel("Destination URL or Parish Path").fill("/hymns/409");
+      await page.getByRole("button", { name: "Apply Link" }).click();
+      await expect(editorTextbox).toBeFocused();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" together in joyful worship.");
+
+      await page.getByRole("button", { name: "Save Entry" }).click();
+      await expect(page).toHaveURL(/\/admin\/sermons$/, { timeout: 15000 });
+
+      // 3. Visit public devotional page & verify Attached Hymn card + inline same-tab link
+      await page.goto(`/sermons/${entrySlug}`, { waitUntil: "load" });
+      await expect(
+        page.getByRole("heading", { level: 1, name: entryTitle })
+      ).toBeVisible();
+
+      const linkedHymnCard = page.getByTestId("linked-hymn-card");
+      await expect(linkedHymnCard).toBeVisible();
+      await expect(linkedHymnCard).toContainText("Hymn 409");
+      await expect(linkedHymnCard).toContainText("When We Walk with the Lord");
+
+      const cardCta = linkedHymnCard.getByRole("link", {
+        name: "Open Hymn 409",
+      });
+      await expect(cardCta).toHaveAttribute("href", "/hymns/409");
+      await expect(cardCta).not.toHaveAttribute("target");
+
+      const inlineLink = page
+        .getByTestId("word-reader-body")
+        .locator('a[href="/hymns/409"]');
+      await expect(inlineLink).toBeVisible();
+      await expect(inlineLink).toContainText("Hymn 409");
+      await expect(inlineLink).not.toHaveAttribute("target");
+
+      // WhatsApp share includes linked hymn line
+      const waHref = await page
+        .getByRole("link", { name: /Share to WhatsApp/i })
+        .getAttribute("href");
+      expect(decodeURIComponent(waHref ?? "")).toContain(
+        "Hymn: 409 — When We Walk with the Lord"
+      );
+
+      // Zero horizontal overflow (checked on both mobile-360 and desktop-1440)
+      const noOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth
+      );
+      expect(noOverflow).toBe(true);
+
+      // 4. Click Attached Hymn card CTA -> same-tab navigation to /hymns/409
+      await cardCta.click();
+      await expect(page).toHaveURL(/\/hymns\/409$/, { timeout: 15000 });
+      expect(context.pages().length).toBe(1);
+      await expect(
+        page.getByRole("heading", { level: 1, name: /When We Walk with the Lord/i })
+      ).toBeVisible();
+
+      // 5. Return to devotional & click inline /hymns/409 link -> same-tab navigation to /hymns/409
+      await page.goto(`/sermons/${entrySlug}`, { waitUntil: "load" });
+      await page
+        .getByTestId("word-reader-body")
+        .locator('a[href="/hymns/409"]')
+        .click();
+      await expect(page).toHaveURL(/\/hymns\/409$/, { timeout: 15000 });
+      expect(context.pages().length).toBe(1);
+      await expect(
+        page.getByRole("heading", { level: 1, name: /When We Walk with the Lord/i })
+      ).toBeVisible();
 
       expect(consoleErrors).toEqual([]);
       expect(pageErrors).toEqual([]);

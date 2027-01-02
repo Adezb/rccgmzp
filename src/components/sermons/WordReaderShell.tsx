@@ -1,10 +1,12 @@
 "use client";
 
 import { Minus, Plus, Share2, WifiOff } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { AmenButton } from "@/components/engagement/AmenButton";
 import { BookmarkButton } from "@/components/engagement/BookmarkButton";
 import { PersonalSermonNotes } from "@/components/engagement/PersonalSermonNotes";
+import { HymnReaderClient } from "@/components/hymns/HymnReaderClient";
+import { LinkedHymnCard } from "@/components/sermons/LinkedHymnCard";
 import {
   hasCachedSermonPage,
   RECENT_WORD_STORAGE_KEY,
@@ -12,6 +14,7 @@ import {
 import { Badge } from "@/components/ui/Badge";
 import { useOnlineStatus } from "@/lib/offline/use-online-status";
 import { buildWordWhatsAppShareUrl } from "@/lib/word/rich-text";
+import type { LinkedHymnSummary } from "@/types/database";
 
 const FONT_STEP_REMS = [1, 1.125, 1.25, 1.4375] as const;
 const FONT_STEP_LABELS = ["Standard", "Medium", "Large", "Extra Large"] as const;
@@ -27,6 +30,7 @@ interface WordReaderShellProps {
   initialAmenCount: number;
   memoryVerse?: string | null;
   scriptureReference?: string | null;
+  linkedHymn?: LinkedHymnSummary | null;
   children: ReactNode;
 }
 
@@ -40,11 +44,32 @@ export function WordReaderShell({
   initialAmenCount,
   memoryVerse,
   scriptureReference,
+  linkedHymn = null,
   children,
 }: WordReaderShellProps) {
   const isOnline = useOnlineStatus();
   const [fontStep, setFontStep] = useState<number>(0);
   const [shareOrigin, setShareOrigin] = useState("https://rccgmzp.com");
+  const [offlineHymnNumber, setOfflineHymnNumber] = useState<number | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncLocation = () => {
+      const match = window.location.pathname.match(/^\/hymns\/(\d+)\/?$/);
+      if (match?.[1]) {
+        const parsed = Number.parseInt(match[1], 10);
+        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 9999) {
+          setOfflineHymnNumber(parsed);
+          return;
+        }
+      }
+      setOfflineHymnNumber(null);
+    };
+    window.addEventListener("popstate", syncLocation);
+    return () => window.removeEventListener("popstate", syncLocation);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -247,6 +272,67 @@ export function WordReaderShell({
     });
   }
 
+  function handleOpenOfflineHymn(hymnNumber: number) {
+    if (typeof window !== "undefined") {
+      window.history.pushState(
+        { fromSermonSlug: slug, hymnNumber },
+        "",
+        `/hymns/${hymnNumber}`
+      );
+      setOfflineHymnNumber(hymnNumber);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }
+
+  function handleBackToSermon() {
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", `/sermons/${slug}`);
+    }
+    setOfflineHymnNumber(null);
+  }
+
+  function handleReaderBodyClick(event: MouseEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    ) {
+      return;
+    }
+    if (typeof window === "undefined" || window.navigator.onLine) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest("a[href]") as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const hrefAttr = anchor.getAttribute("href") ?? "";
+    const match = hrefAttr.match(/^\/hymns\/(\d+)\/?(?:[?#].*)?$/);
+    if (!match?.[1]) return;
+    const hymnNumber = Number.parseInt(match[1], 10);
+    if (!Number.isInteger(hymnNumber) || hymnNumber < 1 || hymnNumber > 9999) {
+      return;
+    }
+
+    event.preventDefault();
+    handleOpenOfflineHymn(hymnNumber);
+  }
+
+  if (offlineHymnNumber !== null) {
+    return (
+      <HymnReaderClient
+        key={offlineHymnNumber}
+        hymnNumber={offlineHymnNumber}
+        initialHymn={null}
+        onBackToCatalog={handleBackToSermon}
+        backLabel="Back to Message"
+      />
+    );
+  }
+
   const bodyFontRem = FONT_STEP_REMS[fontStep];
   const whatsappUrl = buildWordWhatsAppShareUrl({
     segmentName,
@@ -254,6 +340,9 @@ export function WordReaderShell({
     slug,
     memoryVerse,
     scriptureReference,
+    linkedHymn: linkedHymn
+      ? { number: linkedHymn.hymn_number, title: linkedHymn.title_en }
+      : null,
     siteUrl: shareOrigin,
   });
 
@@ -341,10 +430,18 @@ export function WordReaderShell({
       <div
         data-testid="word-reader-body"
         style={{ fontSize: `${bodyFontRem}rem` }}
+        onClick={handleReaderBodyClick}
         className="prose-devotional mt-6 max-w-[65ch] text-[#0b1d3a]"
       >
         {children}
       </div>
+
+      {linkedHymn ? (
+        <LinkedHymnCard
+          hymn={linkedHymn}
+          onOpenOfflineHymn={handleOpenOfflineHymn}
+        />
+      ) : null}
 
       <PersonalSermonNotes
         key={slug}

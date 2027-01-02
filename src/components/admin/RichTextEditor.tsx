@@ -30,6 +30,7 @@ import { ModalDialog } from "@/components/ui/ModalDialog";
 import {
   extractPlainTextFromRichText,
   isSafeRichTextHref,
+  resolveRichTextLink,
   type RichTextDoc,
 } from "@/lib/word/rich-text";
 
@@ -114,8 +115,8 @@ export function RichTextEditor({
           protocols: ["mailto"],
           isAllowedUri: (url) => isSafeRichTextHref(url),
           HTMLAttributes: {
-            target: "_blank",
-            rel: "noopener noreferrer",
+            target: null,
+            rel: null,
           },
         },
       }),
@@ -227,12 +228,26 @@ export function RichTextEditor({
       return;
     }
 
-    if (!isSafeRichTextHref(trimmed)) {
+    const resolved = resolveRichTextLink(trimmed);
+    if (!resolved) {
       setLinkUrlError(
-        "Please enter a valid https://, http://, or mailto: URL."
+        "Please enter an internal path (e.g. /hymns/409) or a valid https://, http://, or mailto: URL."
       );
       return;
     }
+
+    const linkAttrs =
+      resolved.kind === "internal"
+        ? {
+            href: resolved.href,
+            target: null,
+            rel: null,
+          }
+        : {
+            href: resolved.href,
+            target: "_blank",
+            rel: "noopener noreferrer",
+          };
 
     if (editor.state.selection.empty && !editor.isActive("link")) {
       editor
@@ -244,11 +259,7 @@ export function RichTextEditor({
           marks: [
             {
               type: "link",
-              attrs: {
-                href: trimmed,
-                target: "_blank",
-                rel: "noopener noreferrer",
-              },
+              attrs: linkAttrs,
             },
           ],
         })
@@ -258,11 +269,7 @@ export function RichTextEditor({
         .chain()
         .focus()
         .extendMarkRange("link")
-        .setLink({
-          href: trimmed,
-          target: "_blank",
-          rel: "noopener noreferrer",
-        })
+        .setLink(linkAttrs)
         .run();
     }
     setLinkModalOpen(false);
@@ -493,8 +500,8 @@ export function RichTextEditor({
 
       <div className="flex shrink-0 items-center justify-between border-t border-[#0b1d3a]/10 bg-[#faf9f6] px-4 py-2 text-xs text-[#475569]">
         <span>
-          Minimum 20 characters required · Links restricted to https://, http://,
-          or mailto:
+          Minimum 20 characters required · Links allow parish paths (/hymns/409)
+          or https://, http://, mailto:
         </span>
         <span className="font-semibold tabular-nums">
           {plainLength} chars
@@ -513,19 +520,34 @@ export function RichTextEditor({
               htmlFor="tiptap-link-url"
               className="text-sm font-semibold text-[#0b1d3a]"
             >
-              Destination URL
+              Destination URL or Parish Path
             </label>
+            <p id="tiptap-link-hint" className="text-xs text-[#64748b]">
+              Internal parish paths (e.g. /hymns/409) open in the same tab.
+              External links open in a new tab.
+            </p>
             <input
               id="tiptap-link-url"
-              type="url"
+              type="text"
+              inputMode="url"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby={
+                linkUrlError
+                  ? "tiptap-link-hint tiptap-link-error"
+                  : "tiptap-link-hint"
+              }
+              aria-invalid={linkUrlError ? true : undefined}
               value={linkUrlInput}
               autoFocus
-              placeholder="https://rccgmzp.com"
+              placeholder="https://... or /hymns/409"
               onChange={(e) => {
                 setLinkUrlInput(e.target.value);
                 if (linkUrlError) setLinkUrlError(null);
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
                   e.preventDefault();
                   applyLink();
@@ -534,7 +556,11 @@ export function RichTextEditor({
               className="min-h-12 w-full rounded-lg border border-[#475569] bg-white px-3.5 py-2.5 text-base text-[#0b1d3a]"
             />
             {linkUrlError ? (
-              <p role="alert" className="text-xs font-medium text-[#8b1e2d]">
+              <p
+                id="tiptap-link-error"
+                role="alert"
+                className="text-xs font-medium text-[#8b1e2d]"
+              >
                 {linkUrlError}
               </p>
             ) : null}

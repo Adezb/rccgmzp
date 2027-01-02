@@ -3,6 +3,7 @@ import {
   ExternalLink,
   FolderCog,
   Headphones,
+  Music,
   Pencil,
   Plus,
   Video,
@@ -259,6 +260,11 @@ export default async function AdminSermonsPage({
                           icon={<Headphones className="size-3" />}
                         >
                           MP3
+                        </Badge>
+                      ) : null}
+                      {sermon.linked_hymn_number ? (
+                        <Badge tone="gold" icon={<Music className="size-3" />}>
+                          Hymn {sermon.linked_hymn_number}
                         </Badge>
                       ) : null}
                     </div>

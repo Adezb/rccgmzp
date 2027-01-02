@@ -4,6 +4,7 @@ import { Bell, Headphones, ImageIcon, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { SermonActionState } from "@/app/admin/(dashboard)/sermons/actions";
+import { HymnPickerField } from "@/components/admin/HymnPickerField";
 import { RichTextEditor } from "@/components/admin/RichTextEditor";
 import { Button } from "@/components/ui/Button";
 import {
@@ -24,7 +25,7 @@ import {
   parseRichTextDoc,
   plainTextToRichTextDoc,
 } from "@/lib/word/rich-text";
-import type { Sermon, WordSegment } from "@/types/database";
+import type { HymnPickerOption, Sermon, WordSegment } from "@/types/database";
 
 interface SermonFormProps {
   action: (
@@ -32,6 +33,8 @@ interface SermonFormProps {
     formData: FormData
   ) => Promise<SermonActionState>;
   segments: WordSegment[];
+  hymns?: HymnPickerOption[];
+  hymnsLoadError?: string | null;
   defaultSegmentId?: string;
   initialSermon?: Sermon;
   isPushConfigured?: boolean;
@@ -86,6 +89,8 @@ function getLocalIsoDate(): string {
 export function SermonForm({
   action,
   segments,
+  hymns = [],
+  hymnsLoadError = null,
   defaultSegmentId,
   initialSermon,
   isPushConfigured = false,
@@ -121,6 +126,9 @@ export function SermonForm({
   const [slug, setSlug] = useState(initialSermon?.slug ?? "");
   const [memoryVerse, setMemoryVerse] = useState(
     initialSermon?.memory_verse ?? ""
+  );
+  const [linkedHymnNumber, setLinkedHymnNumber] = useState<number | null>(
+    initialSermon?.linked_hymn_number ?? null
   );
   const [youtubeUrl, setYoutubeUrl] = useState(
     initialSermon?.youtube_url ?? ""
@@ -516,6 +524,14 @@ export function SermonForm({
             </p>
           ) : null}
         </div>
+
+        <HymnPickerField
+          hymns={hymns}
+          value={linkedHymnNumber}
+          onChange={setLinkedHymnNumber}
+          error={state.fieldErrors?.linked_hymn_number?.[0]}
+          loadError={hymnsLoadError}
+        />
 
         <div className="flex flex-col gap-1.5 md:col-span-2">
           <span
