@@ -175,7 +175,19 @@ export function HymnPickerField({
   const describedBy = error ? `${hintId} ${errorId}` : hintId;
 
   return (
-    <div ref={containerRef} className="flex flex-col gap-2 md:col-span-2">
+    <div
+      ref={containerRef}
+      onBlur={(event) => {
+        if (
+          event.relatedTarget &&
+          containerRef.current?.contains(event.relatedTarget as Node)
+        ) {
+          return;
+        }
+        setIsOpen(false);
+      }}
+      className="flex flex-col gap-2 md:col-span-2"
+    >
       <input
         type="hidden"
         name="linked_hymn_number"
@@ -263,18 +275,7 @@ export function HymnPickerField({
         </div>
       ) : null}
 
-      <div
-        className="relative"
-        onBlur={(event) => {
-          if (
-            event.relatedTarget &&
-            containerRef.current?.contains(event.relatedTarget as Node)
-          ) {
-            return;
-          }
-          setIsOpen(false);
-        }}
-      >
+      <div className="relative">
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#475569]"

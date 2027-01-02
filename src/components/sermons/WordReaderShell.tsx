@@ -318,6 +318,7 @@ export function WordReaderShell({
     }
 
     event.preventDefault();
+    event.stopPropagation();
     handleOpenOfflineHymn(hymnNumber);
   }
 
@@ -430,7 +431,7 @@ export function WordReaderShell({
       <div
         data-testid="word-reader-body"
         style={{ fontSize: `${bodyFontRem}rem` }}
-        onClick={handleReaderBodyClick}
+        onClickCapture={handleReaderBodyClick}
         className="prose-devotional mt-6 max-w-[65ch] text-[#0b1d3a]"
       >
         {children}
