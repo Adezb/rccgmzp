@@ -1,8 +1,8 @@
 import { CalendarDays, MapPin, Search, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
-import Image from "next/image";
 import { PageHero } from "@/components/PageHero";
 import { EventsViewTabs } from "@/components/events/EventsViewTabs";
+import { OfflineAwareEventFlyer } from "@/components/events/OfflineAwareEventFlyer";
 import { Reveal3D } from "@/components/motion/Reveal3D";
 import { TiltCard3D } from "@/components/motion/TiltCard3D";
 import { PushOptInBanner } from "@/components/pwa/PushOptInBanner";
@@ -181,18 +181,13 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
                   >
                     <div>
                       {event.flyer_image_url ? (
-                        <div className="overflow-hidden border-b border-[#0b1d3a]/10 bg-[radial-gradient(circle_at_center,#f8f5ee_0%,#eae4d7_100%)] p-3">
-                          <div className="relative aspect-[5/4] w-full">
-                            <Image
-                              src={event.flyer_image_url}
-                              alt={`Flyer for ${event.title}`}
-                              fill
-                              sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
-                              loading="lazy"
-                              unoptimized
-                              className="object-contain drop-shadow-xs transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
-                            />
-                          </div>
+                        <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-[#0b1d3a]/10 bg-[#0b1d3a]">
+                          <OfflineAwareEventFlyer
+                            src={event.flyer_image_url}
+                            alt={`Flyer for ${event.title}`}
+                            label={event.title}
+                            sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                          />
                         </div>
                       ) : null}
 

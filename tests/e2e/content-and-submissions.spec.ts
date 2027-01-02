@@ -10,6 +10,7 @@ const RUN_ID = Date.now().toString(36);
 const TEXT_SERMON_SLUG = `${E2E_SLUG_PREFIX}text-${RUN_ID}`;
 const MEDIA_SERMON_SLUG = `${E2E_SLUG_PREFIX}media-${RUN_ID}`;
 const UPCOMING_EVENT_TITLE = `${E2E_PREFIX} Victory Convocation ${RUN_ID}`;
+const UPCOMING_SQUARE_EVENT_TITLE = `${E2E_PREFIX} Worship Summit ${RUN_ID}`;
 const UPCOMING_EVENT_THEME = `${E2E_PREFIX} Season of Overflow`;
 const PAST_EVENT_TITLE = `${E2E_PREFIX} Past Thanksgiving ${RUN_ID}`;
 const ANON_TESTIMONY_TITLE = `${E2E_PREFIX} Masked Praise ${RUN_ID}`;
@@ -59,6 +60,17 @@ test.describe("Content modules & anonymous public submissions", () => {
         description: `${E2E_PREFIX} Upcoming sanctuary service gathering.`,
         start_at: "2027-07-12T09:00:00.000Z",
         location: "Main Sanctuary, Gbagada",
+        flyer_image_url: "/images/hero-events.webp",
+        is_published: true,
+      },
+      {
+        title: UPCOMING_SQUARE_EVENT_TITLE,
+        slug: `${E2E_SLUG_PREFIX}upcoming-square-${RUN_ID}`,
+        theme: `${E2E_PREFIX} Square Flyer Check`,
+        description: `${E2E_PREFIX} Upcoming worship summit verifying uncropped square flyer framing.`,
+        start_at: "2027-07-19T09:00:00.000Z",
+        location: "Main Sanctuary, Gbagada",
+        flyer_image_url: "/images/rccg-site-icon.png",
         is_published: true,
       },
       {
@@ -68,6 +80,7 @@ test.describe("Content modules & anonymous public submissions", () => {
         description: `${E2E_PREFIX} Completed parish programme.`,
         start_at: "2024-05-12T09:00:00.000Z",
         location: "Main Sanctuary, Gbagada",
+        flyer_image_url: null,
         is_published: true,
       },
     ]);
@@ -200,15 +213,118 @@ test.describe("Content modules & anonymous public submissions", () => {
 
   test("Events Upcoming/Past tabs and optional program theme display", async ({
     page,
+    context,
   }) => {
     await page.goto("/events", { waitUntil: "networkidle" });
     await expect(page.locator("main")).toContainText(UPCOMING_EVENT_TITLE);
     await expect(page.locator("main")).toContainText(UPCOMING_EVENT_THEME);
+    await expect(page.locator("main")).toContainText(
+      UPCOMING_SQUARE_EVENT_TITLE
+    );
     await expect(page.locator("main")).not.toContainText(PAST_EVENT_TITLE);
+
+    const widescreenCard = page
+      .locator("main .group")
+      .filter({ hasText: UPCOMING_EVENT_TITLE })
+      .first();
+    const squareCard = page
+      .locator("main .group")
+      .filter({ hasText: UPCOMING_SQUARE_EVENT_TITLE })
+      .first();
+
+    await widescreenCard.scrollIntoViewIfNeeded();
+    const widescreenImg = widescreenCard.locator("img");
+    await expect(widescreenImg).toHaveCount(1);
+    await expect(widescreenImg).toHaveCSS("object-fit", "contain");
+    await expect
+      .poll(() =>
+        widescreenImg.evaluate(
+          (img) =>
+            img instanceof HTMLImageElement &&
+            img.complete &&
+            img.naturalWidth > 0
+        )
+      )
+      .toBe(true);
+    const widescreenBackdrop = widescreenCard.getByTestId(
+      "event-flyer-backdrop"
+    );
+    await expect(widescreenBackdrop).toHaveCount(1);
+    await expect(widescreenBackdrop).toHaveAttribute("aria-hidden", "true");
+    await expect
+      .poll(() =>
+        widescreenBackdrop.evaluate((el) => getComputedStyle(el).backgroundImage)
+      )
+      .toContain("hero-events.webp");
+
+    await squareCard.scrollIntoViewIfNeeded();
+    const squareImg = squareCard.locator("img");
+    await expect(squareImg).toHaveCount(1);
+    await expect(squareImg).toHaveCSS("object-fit", "contain");
+    await expect
+      .poll(() =>
+        squareImg.evaluate(
+          (img) =>
+            img instanceof HTMLImageElement &&
+            img.complete &&
+            img.naturalWidth > 0
+        )
+      )
+      .toBe(true);
+    const squareBackdrop = squareCard.getByTestId("event-flyer-backdrop");
+    await expect(squareBackdrop).toHaveCount(1);
+    await expect(squareBackdrop).toHaveAttribute("aria-hidden", "true");
+    await expect
+      .poll(() =>
+        squareBackdrop.evaluate((el) => getComputedStyle(el).backgroundImage)
+      )
+      .toContain("rccg-site-icon.png");
+
+    const widescreenFrameBox = await widescreenCard
+      .getByTestId("event-flyer-frame")
+      .boundingBox();
+    const squareFrameBox = await squareCard
+      .getByTestId("event-flyer-frame")
+      .boundingBox();
+    expect(widescreenFrameBox?.height ?? 0).toBeGreaterThan(0);
+    expect(squareFrameBox?.height ?? 0).toBeGreaterThan(0);
+    expect(
+      Math.abs((widescreenFrameBox?.height ?? 0) - (squareFrameBox?.height ?? 0))
+    ).toBeLessThanOrEqual(2);
+
+    const noOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    );
+    expect(noOverflow).toBe(true);
+
+    try {
+      await context.setOffline(true);
+      await expect(
+        widescreenCard.getByTestId("event-flyer-offline-card")
+      ).toBeVisible();
+      await expect(
+        widescreenCard.getByTestId("event-flyer-backdrop")
+      ).toHaveCount(0);
+      await expect(
+        widescreenCard.locator('img[src*="hero-events.webp"]')
+      ).toHaveCount(0);
+    } finally {
+      await context.setOffline(false);
+    }
+    await expect(
+      widescreenCard.getByTestId("event-flyer-backdrop")
+    ).toHaveCount(1);
 
     await page.getByRole("link", { name: "Past Events" }).click();
     await expect(page).toHaveURL(/view=past/);
     await expect(page.locator("main")).toContainText(PAST_EVENT_TITLE);
+    const pastCard = page
+      .locator("main .group")
+      .filter({ hasText: PAST_EVENT_TITLE })
+      .first();
+    await expect(pastCard).toBeVisible();
+    await expect(pastCard.locator("img")).toHaveCount(0);
+    await expect(pastCard.getByTestId("event-flyer-backdrop")).toHaveCount(0);
   });
 
   test("Testimonies mask anonymous authors cleanly and allow no-login UI submission", async ({

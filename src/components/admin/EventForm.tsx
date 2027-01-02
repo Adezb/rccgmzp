@@ -6,6 +6,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import type { EventActionState } from "@/app/admin/(dashboard)/events/actions";
 import { Button } from "@/components/ui/Button";
 import { compressImageForUpload } from "@/lib/media/compress-image";
+import { toCssBackgroundImageUrl } from "@/lib/media/storage";
 import { composeEventPushDraft, getAudienceLabel } from "@/lib/push/topics";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
@@ -358,8 +359,8 @@ export function EventForm({
           className="block w-full text-sm text-[#475569] file:mr-4 file:min-h-10 file:rounded-lg file:border-0 file:bg-[#0b1d3a] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#16325c]"
         />
         <p className="text-xs text-[#64748b]">
-          Compressed client-side to WebP (max 1600px, ≤ 400 KB target; JPEG
-          fallback ≤ 512 KB).
+          Compressed client-side to WebP (max 1600px, original aspect ratio
+          preserved, ≤ 400 KB target; JPEG fallback ≤ 512 KB).
         </p>
 
         {flyerStatus ? (
@@ -373,12 +374,23 @@ export function EventForm({
           </p>
         ) : null}
         {activePreview ? (
-          <div className="max-w-xs overflow-hidden rounded-xl border border-[#0b1d3a]/15 bg-white">
+          <div
+            data-testid="event-flyer-preview-frame"
+            className="relative aspect-video w-full max-w-lg overflow-hidden rounded-xl border border-[#0b1d3a]/15 bg-[#0b1d3a]"
+          >
+            <div
+              aria-hidden="true"
+              data-testid="event-flyer-backdrop"
+              className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center blur-xl brightness-75 opacity-65"
+              style={{
+                backgroundImage: toCssBackgroundImageUrl(activePreview),
+              }}
+            />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={activePreview}
               alt="Selected event flyer preview"
-              className="aspect-[4/3] w-full object-cover"
+              className="relative z-10 h-full w-full object-contain p-1.5 drop-shadow-[0_6px_18px_rgba(11,29,58,0.35)]"
             />
           </div>
         ) : null}

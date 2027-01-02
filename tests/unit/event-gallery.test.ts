@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateProportionalDimensions,
+  IMAGE_BUCKET_MAX_BYTES,
+  IMAGE_MAX_HEIGHT,
+  IMAGE_MAX_WIDTH,
+  IMAGE_TARGET_BYTES,
+} from "@/lib/media/compress-image";
+import {
   eventFormSchema,
   formatLagosEventDateTime,
   normalizeLagosDateTimeToIso,
@@ -74,5 +81,57 @@ describe("galleryItemSchema", () => {
       expect(parsed.data.display_order).toBe(2);
       expect(parsed.data.caption).toBe("Sanctuary dedication moment");
     }
+  });
+});
+
+describe("Event flyer proportional compression bounds", () => {
+  it("uses the expected size ceilings and preserves 2600x1500 aspect ratio across fallback steps", () => {
+    expect(IMAGE_MAX_WIDTH).toBe(1600);
+    expect(IMAGE_MAX_HEIGHT).toBe(1600);
+    expect(IMAGE_TARGET_BYTES).toBe(409_600);
+    expect(IMAGE_BUCKET_MAX_BYTES).toBe(524_288);
+
+    const sourceRatio = 2600 / 1500;
+
+    const primary = calculateProportionalDimensions(2600, 1500);
+    expect(primary).toEqual({ width: 1600, height: 923 });
+    expect(Math.abs(primary.width / primary.height - sourceRatio)).toBeLessThan(
+      0.001
+    );
+
+    const step1200 = calculateProportionalDimensions(2600, 1500, 1200, 1200);
+    expect(step1200).toEqual({ width: 1200, height: 692 });
+    expect(
+      Math.abs(step1200.width / step1200.height - sourceRatio)
+    ).toBeLessThan(0.002);
+
+    const step960 = calculateProportionalDimensions(2600, 1500, 960, 960);
+    expect(step960).toEqual({ width: 960, height: 554 });
+    expect(Math.abs(step960.width / step960.height - sourceRatio)).toBeLessThan(
+      0.002
+    );
+  });
+
+  it("preserves natural aspect ratio without cropping or upscaling for 16:9, 1:1, 3:4, and 4:5 flyers", () => {
+    expect(calculateProportionalDimensions(1920, 1080)).toEqual({
+      width: 1600,
+      height: 900,
+    });
+    expect(calculateProportionalDimensions(1080, 1080)).toEqual({
+      width: 1080,
+      height: 1080,
+    });
+    expect(calculateProportionalDimensions(2000, 2000)).toEqual({
+      width: 1600,
+      height: 1600,
+    });
+    expect(calculateProportionalDimensions(1500, 2000)).toEqual({
+      width: 1200,
+      height: 1600,
+    });
+    expect(calculateProportionalDimensions(1080, 1350)).toEqual({
+      width: 1080,
+      height: 1350,
+    });
   });
 });
